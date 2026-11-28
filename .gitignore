@@ -1,0 +1,9 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+playwright/.cache/
+.DS_Store
+
+# Generated review renders (regenerate with the scripts in scripts/)
+art-review/
