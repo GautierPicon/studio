@@ -81,7 +81,7 @@ export const paperGenerator: GeneratorDefinition = {
     slider('crumple', 'Wrinkle strength', 'Folds', 0, 1.5), slider('crumpleScale', 'Wrinkle scale', 'Folds', 0.4, 2.5), slider('crumpleDensity', 'Wrinkle density', 'Folds', 0, 1),
     slider('crumpleSoftness', 'Wrinkle softness', 'Folds', 0, 1), slider('crumpleStress', 'Stress marks', 'Folds', 0, 1),
     slider('age', 'Age', 'Ageing', 0, 1), slider('yellowing', 'Yellowing', 'Ageing', 0, 1), slider('edgeWear', 'Edge wear', 'Ageing', 0, 1),
-    slider('toothScale', 'Tooth scale', 'Advanced', 0.4, 2.5), slider('fibreCurl', 'Fibre curl', 'Advanced', 0, 1), slider('fibreBias', 'Fibre alignment', 'Advanced', 0, 0.6),
+    slider('toothScale', 'Tooth scale', 'Advanced', 0.25, 2.5), slider('fibreCurl', 'Fibre curl', 'Advanced', 0, 1), slider('fibreBias', 'Fibre alignment', 'Advanced', 0, 0.6),
     slider('fibreAngle', 'Alignment direction', 'Advanced', -90, 90, 1, '°'), slider('fibreLight', 'Light fibre share', 'Advanced', 0, 1), slider('cockle', 'Sheet cockle', 'Advanced', 0, 1),
     slider('contrast', 'Contrast', 'Advanced', 0.8, 1.3), slider('exposure', 'Exposure', 'Advanced', -0.3, 0.3),
   ],
