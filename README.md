@@ -36,6 +36,23 @@ Paper (`src/core/shaders/paper.ts`) is a blank procedural stock: pigment drift, 
 
 Rendering limitations: fibres are limited to a 3×3 neighbour search, so fibres longer than about one cell are clipped; very large exports are slow on software GL (4K takes tens of seconds under SwiftShader); the strong tooth/relief settings drift towards a rough-cast look; Lunar still uses its own paper, which has not been migrated.
 
+## Print Finish
+
+Print Finish (`src/core/print/printFinish.ts`, `src/core/shaders/print.ts`, `src/app/PrintFinishPanel.tsx`) makes a composition look physically printed on a Paper stock, folded, handled and scanned. It is a non-destructive, versioned (`printFinish.version = 1`) setting stored on the design; designs without it render exactly as before, and existing Multiply/Screen paper layers are not migrated.
+
+**Pipeline.** There is one extra framebuffer-free pass inside the existing WebGL 2 program (no recompilation when parameters change):
+
+1. The composition (or only the artwork layer, by scope) is flattened with Canvas 2D to a straight-alpha texture, so text, logos and images are treated like artwork. This is the only extra resource and it is uploaded once per export.
+2. The print shader samples that texture by global uv, so ink spread can read neighbouring pixels across tile boundaries without seams (`scripts/verify-tiling.mjs --print` diffs a 4K tiled export against a single pass).
+3. `paperEvaluate()` supplies the paper's pigment, tooth height, fibres, pulp density, fold/wrinkle height gradient and crease occlusion. The same function lights Paper itself.
+4. Artwork colour becomes pigment: saturation/contrast/absorption muting/limited palette, then ink spread, then per-method screening (stipple, halftone, riso plates, registration).
+5. Ink thickness varies (pooling in recesses, thin ink on rough stock) as a Beer-Lambert exponent on the ink's reflectance, so blacks stay black; *coverage* is only lost to dropout, crease wear, cracking and scuffs.
+6. Light stock uses a transmissive model (`paper x ink`), so whites reveal the paper pigment. Dark stock uses an opaque light-ink model with an optional white underbase, blending between the two by paper lightness.
+7. The paper's own normal lights the finished print, so folds and wrinkles read through dark ink, bright ink and type. Ink wear follows the crease centre; artwork is displaced slightly by the fold slope.
+8. Optional scan: exposure, cast, illumination, edge shading, restrained directional texture and grain.
+
+**Decisions and limitations.** The interactive preview is capped at 1100 px while Print Finish is on (exports are full resolution). The print texture must fit the GPU's maximum texture size, so very large exports fail with a clear message. Colour is handled in linear light with sRGB at the texture and output boundaries. Riso is a three-plate model (two spot inks plus black), not a full separation. Fold wear and scuffs are procedural and intentionally restrained; Crumpled can read slightly sandy at the strongest settings. Lunar still uses its own paper.
+
 ## Checks
 
 ```sh

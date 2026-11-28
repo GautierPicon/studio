@@ -133,7 +133,7 @@ export const FINISH_PRESETS: FinishPreset[] = [
   { id: 'fine-art-print', name: 'Fine Art Print', values: { stock: 'paper-cotton', method: 'Fine Art', blackDensity: 0.95, variation: 0.08, textureVisibility: 1, relief: 1 } },
   { id: 'dark-edition', name: 'Dark Edition', values: { stock: 'paper-carbon', method: 'Fine Art', underbase: 0.4, inkDensity: 1, variation: 0.12, blackDensity: 0.7, relief: 0.8 } },
   { id: 'screen-printed', name: 'Screen Printed', values: { stock: 'paper-ivory', method: 'Screen Print', textureVisibility: 1.1 } },
-  { id: 'archive-print', name: 'Archive Print', values: { stock: 'paper-archive', method: 'Offset', halftone: 0.25, variation: 0.22, imperfections: 0.2, wear: 0.15, scanEnabled: true, scanGrain: 0.3, scanCast: 0.2, scanEdge: 0.35 } },
+  { id: 'archive-print', name: 'Archive Print', values: { stock: 'paper-archive', method: 'Offset', halftone: 0.25, variation: 0.22, imperfections: 0.06, wear: 0.12, scanEnabled: true, scanGrain: 0.3, scanCast: 0.2, scanEdge: 0.35 } },
   { id: 'independent-magazine', name: 'Independent Magazine', values: { stock: 'paper-newsprint', method: 'Newsprint', registration: 0.5 } },
   { id: 'riso-edition', name: 'Riso Edition', values: { stock: 'paper-ivory', method: 'Risograph', textureVisibility: 1 } },
 ];
