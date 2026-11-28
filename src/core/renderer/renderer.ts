@@ -18,6 +18,7 @@ const UNIFORM_DEFAULTS: Record<string, number> = {
   fibreDensity: 0.3, fibreSize: 1, fibreVisibility: 0.3, fibreCurl: 0.2, fibreBias: 0, fibreAngle: 0, fibreLight: 0.5, tooth: 0.5, toothScale: 1,
   pulp: 0.3, inclusions: 0, relief: 0.5, cockle: 0.3, lightIntensity: 0.9, foldEnabled: 0, foldPosition: 0.5, foldAngle: 0, foldDepth: 0.5,
   foldSoftness: 0.4, foldCount: 2, foldWear: 0.5, age: 0, yellowing: 0.5, edgeWear: 0.4,
+  foldWander: 1, crumple: 0, crumpleScale: 1, crumpleDensity: 0.5, crumpleSoftness: 0.5, crumpleStress: 0.3,
   ...Object.fromEntries([0, 1, 2, 3].flatMap((index) => ['x', 'y', 'a', 'w', 'l', 'g'].map((key) => [`lk${index}${key}`, key === 'g' ? 0 : 0.5]))),
 };
 

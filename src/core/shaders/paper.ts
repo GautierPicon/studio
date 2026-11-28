@@ -41,6 +41,12 @@ uniform float u_foldWear;
 uniform float u_age;
 uniform float u_yellowing;
 uniform float u_edgeWear;
+uniform float u_foldWander;
+uniform float u_crumple;
+uniform float u_crumpleScale;
+uniform float u_crumpleDensity;
+uniform float u_crumpleSoftness;
+uniform float u_crumpleStress;
 
 const float PAPER_UNITS = 1500.0;
 
@@ -210,15 +216,46 @@ vec3 paperInclusions(vec2 m, float amount, float footprint) {
 
 // ---------- folds ----------
 
+// Crumpled sheet: a continuous wrinkle-height profile. Ridged noise is sampled through a coherent
+// domain warp at three rotated scales, so ridges meet and cross softly instead of forming cells.
+// Returns height in material units; 'stress' marks the lightened, strained crests.
+float paperCrumpleHeight(vec2 m, out float stress) {
+  stress = 0.0;
+  if (u_crumple < 0.001) return 0.0;
+  float freq = 1.0 / (520.0 * max(u_crumpleScale, 0.2));
+  vec2 p = m * freq;
+  p += anWarp(p * 0.8 + 2.0, 1.0, 811.0) * 1.7;
+  p = rotate2(p, 0.62);
+  float h = 0.0;
+  float amp = 1.0;
+  float crest = 0.0;
+  float sharp = mix(2.6, 1.0, clamp(u_crumpleSoftness, 0.0, 1.0));
+  for (int i = 0; i < 3; i++) {
+    float n = anNoise(p * (1.0 + u_crumpleDensity * 0.55 * float(i)), 821.0 + float(i) * 5.0);
+    float ridge = pow(1.0 - abs(2.0 * n - 1.0), sharp);
+    h += amp * (ridge - 0.42);
+    crest = max(crest, ridge * amp);
+    p = rotate2(p, 1.15 + float(i) * 0.4) * 1.85 + vec2(7.3, 2.1);
+    amp *= 0.5;
+  }
+  // slow, localised deformation: the sheet bulges and dishes between the creases
+  h += (anNoise(m * freq * 0.45 + 3.0, 831.0) - 0.5) * 1.3;
+  stress = smoothstep(0.55, 1.0, crest) * u_crumpleStress;
+  return h * u_crumple * 4.2;
+}
+
 // Continuous height profile for up to three folds, with irregular paths, varying depth and wear.
 // Heights are in material units; 'wear' marks the stressed, lightened line along the crease.
 float paperFoldHeight(vec2 m, float aspect, out float wear, out float occlusion) {
   wear = 0.0;
   occlusion = 0.0;
-  if (u_foldEnabled < 0.5) return 0.0;
+  float crumpleStress;
+  float crumple = paperCrumpleHeight(m, crumpleStress);
+  wear = crumpleStress;
+  if (u_foldEnabled < 0.5) return crumple;
   vec2 size = vec2(aspect * PAPER_UNITS, PAPER_UNITS);
   float count = floor(u_foldCount + 0.5);
-  float total = 0.0;
+  float total = crumple;
   for (int f = 0; f < 3; f++) {
     float ff = float(f);
     if (ff > count - 0.5) break;
@@ -232,8 +269,8 @@ float paperFoldHeight(vec2 m, float aspect, out float wear, out float occlusion)
     float d = dot(m - centre, normal);
     float along = dot(m - centre, direction);
     // the crease wanders: a slow drift, a gentler ripple, and a fine tremor
-    d += (anNoise(vec2(along / 210.0 + ff * 5.0, ff), 731.0) - 0.5) * 22.0;
-    d += (anNoise(vec2(along / 55.0 + ff * 3.0, 2.0 + ff), 733.0) - 0.5) * 5.0;
+    d += (anNoise(vec2(along / 210.0 + ff * 5.0, ff), 731.0) - 0.5) * 22.0 * u_foldWander;
+    d += (anNoise(vec2(along / 55.0 + ff * 3.0, 2.0 + ff), 733.0) - 0.5) * 5.0 * u_foldWander;
     d += (anNoise(vec2(along / 9.0, 4.0 + ff), 735.0) - 0.5) * 0.9;
     float depthVariation = 0.65 + 0.7 * anNoise(vec2(along / 260.0 + ff * 7.0, 8.0 + ff), 737.0);
     float width = mix(3.2, 20.0, clamp(u_foldSoftness, 0.0, 1.0));
@@ -251,7 +288,22 @@ float paperFoldHeight(vec2 m, float aspect, out float wear, out float occlusion)
 
 // ---------- the generator ----------
 
-vec4 paperMain(vec2 uv, vec2 q, float aspect) {
+// Reusable material information for one point on the sheet. The paper generator lights it directly;
+// Print Finish uses the same values to decide how ink sits on the surface.
+struct PaperSurface {
+  vec3 col;          // pigment with fibres, inclusions, ageing and fold wear applied (unlit)
+  float lit;         // diffuse lighting term from the surface normal (1 = flat)
+  float cockleShade; // broad sheet waviness shading
+  float height;      // tooth / fibre height (material units)
+  vec2 slope;        // combined height gradient: micro relief + folds + wrinkles
+  float foldWear;    // 0..1 stressed crease / crest
+  float density;     // pulp density 0..1
+  float footprint;
+  vec2 m;
+  vec2 lightXY;
+};
+
+PaperSurface paperEvaluate(vec2 uv, float aspect) {
   float footprint = paperFootprint();
   vec2 m = uv * vec2(aspect, 1.0) * PAPER_UNITS;
 
@@ -326,6 +378,26 @@ vec4 paperMain(vec2 uv, vec2 q, float aspect) {
   // ---- folds: lightened stress line and soft ambient occlusion in the crease ----
   col = mix(col, col + (1.0 - col) * 0.5, clamp(foldWear, 0.0, 0.7));
   col *= 1.0 - occlusion;
+
+  PaperSurface surface;
+  surface.col = col;
+  surface.lit = lit;
+  surface.cockleShade = cockleShade;
+  surface.height = h0;
+  surface.slope = micro * u_relief * 0.95 + fold;
+  surface.foldWear = foldWear;
+  surface.density = density;
+  surface.footprint = footprint;
+  surface.m = m;
+  surface.lightXY = lightXY;
+  return surface;
+}
+
+vec4 paperMain(vec2 uv, vec2 q, float aspect) {
+  PaperSurface surface = paperEvaluate(uv, aspect);
+  vec3 col = surface.col;
+  float lit = surface.lit;
+  float cockleShade = surface.cockleShade;
 
   // ---- lighting: diffuse, restrained, with a faint additive sheen so dark stocks still show relief ----
   float shade = 1.0 + (lit - 1.0) * u_lightIntensity + cockleShade;

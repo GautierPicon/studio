@@ -193,11 +193,11 @@ describe('colour and export helpers', () => {
   describe('paper generator', () => {
     it('ships six blank stocks with folds and ageing off unless the stock needs them', () => {
       const presets = GENERATOR_BY_ID.paper.presets;
-      expect(presets.map((preset) => preset.name)).toEqual(['Ivory', 'Cotton', 'Pulp', 'Folded', 'Carbon', 'Archive']);
+      expect(presets.map((preset) => preset.name)).toEqual(['Ivory', 'Cotton', 'Pulp', 'Folded', 'Carbon', 'Archive', 'Editorial', 'Crumpled', 'Newsprint']);
       const merged = (name: string) => ({ ...GENERATOR_BY_ID.paper.defaults, ...presets.find((preset) => preset.name === name)!.params });
-      for (const name of ['Ivory', 'Cotton', 'Pulp', 'Carbon', 'Archive']) expect(merged(name).foldEnabled).toBe(false);
+      for (const name of ['Ivory', 'Cotton', 'Pulp', 'Carbon', 'Archive', 'Editorial', 'Newsprint']) expect(merged(name).foldEnabled).toBe(false);
       expect(merged('Folded').foldEnabled).toBe(true);
-      for (const name of ['Ivory', 'Cotton', 'Pulp', 'Folded', 'Carbon']) expect(merged(name).age).toBe(0);
+      for (const name of ['Ivory', 'Cotton', 'Pulp', 'Folded', 'Carbon', 'Editorial', 'Crumpled', 'Newsprint']) expect(merged(name).age).toBe(0);
       expect(merged('Archive').age).toBeGreaterThan(0);
     });
 
