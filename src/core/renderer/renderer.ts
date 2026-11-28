@@ -18,6 +18,10 @@ const UNIFORM_DEFAULTS: Record<string, number> = {
   fibreDensity: 0.3, fibreSize: 1, fibreVisibility: 0.3, fibreCurl: 0.2, fibreBias: 0, fibreAngle: 0, fibreLight: 0.5, tooth: 0.5, toothScale: 1,
   pulp: 0.3, inclusions: 0, relief: 0.5, cockle: 0.3, lightIntensity: 0.9, foldEnabled: 0, foldPosition: 0.5, foldAngle: 0, foldDepth: 0.5,
   foldSoftness: 0.4, foldCount: 2, foldWear: 0.5, age: 0, yellowing: 0.5, edgeWear: 0.4,
+  printMethod: 0, printIntensity: 1, inkDensity: 1, inkAbsorption: 0.3, inkSpread: 0.4, inkVariation: 0.2, blackDensity: 0.8, underbase: 0, maxCoverage: 1,
+  inkPooling: 0.3, inkDropout: 0, printSaturation: 1, printContrast: 1, colourFidelity: 0.2, limitedPalette: 0, registration: 0, inkWear: 0, inkCrack: 0,
+  imperfections: 0, printDistort: 0.5, stipple: 0, printHalftone: 0, printFoldVis: 1, scanOn: 0, scanExposure: 0, scanSoftness: 0, scanGrain: 0, scanCast: 0,
+  scanIllum: 0, scanStreak: 0, scanEdge: 0,
   foldWander: 1, crumple: 0, crumpleScale: 1, crumpleDensity: 0.5, crumpleSoftness: 0.5, crumpleStress: 0.3,
   ...Object.fromEntries([0, 1, 2, 3].flatMap((index) => ['x', 'y', 'a', 'w', 'l', 'g'].map((key) => [`lk${index}${key}`, key === 'g' ? 0 : 0.5]))),
 };
@@ -71,6 +75,8 @@ export interface RenderConfig {
   tileSize?: [number, number];
   eclipsePass?: 'geometry' | 'gradient' | 'grain' | 'final';
   eclipseTreatment?: number;
+  /** Print Finish pass: sample this flattened composition (set with setArtwork) through the paper in `params`. */
+  print?: boolean;
 }
 
 export class ArtworkRenderer {
@@ -79,6 +85,7 @@ export class ArtworkRenderer {
   private program: WebGLProgram;
   private positionBuffer: WebGLBuffer;
   private uniformCache = new Map<string, WebGLUniformLocation | null>();
+  private artworkTexture: WebGLTexture | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
@@ -111,6 +118,23 @@ export class ArtworkRenderer {
     gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
   }
 
+  /** Uploads the flattened composition for Print Finish. Done once per export, not per tile. */
+  setArtwork(source: TexImageSource): void {
+    const { gl } = this;
+    const size = Math.max((source as HTMLCanvasElement).width, (source as HTMLCanvasElement).height);
+    if (size > this.maxTextureSize) throw new Error(`Print Finish needs a ${size} px texture but this GPU allows ${this.maxTextureSize} px.`);
+    if (!this.artworkTexture) this.artworkTexture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.artworkTexture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
   render(config: RenderConfig): void {
     const { gl } = this;
     const width = Math.max(1, Math.round(config.width));
@@ -132,7 +156,16 @@ export class ArtworkRenderer {
     this.uniform2f('uFullResolution', config.fullWidth ?? config.width / tileSize[0], config.fullHeight ?? config.height / tileSize[1]);
     this.uniform2f('uOrigin', origin[0], origin[1]);
     this.uniform2f('uTileSize', tileSize[0], tileSize[1]);
-    this.uniform1i('uGenerator', GENERATOR_INDEX[config.generator]);
+    this.uniform1i('uGenerator', config.print ? 7 : GENERATOR_INDEX[config.generator]);
+    if (config.print) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.artworkTexture);
+      this.uniform1i('uArtwork', 0);
+      for (const [uniform, key, fallback] of [['uInkA', 'inkA', '#3d5fd6'], ['uInkB', 'inkB', '#ff4fa3']] as const) {
+        const location = this.location(uniform);
+        if (location) gl.uniform3fv(location, parseColor(config.params[key] ?? fallback));
+      }
+    }
     this.uniform1i('uLegacy', config.generator.endsWith('-v1') ? 1 : 0);
     const seed = config.seed >>> 0;
     this.uniform1f('uSeed', seed & 0xffff);
@@ -179,6 +212,7 @@ export class ArtworkRenderer {
   dispose(): void {
     this.gl.deleteProgram(this.program);
     this.gl.deleteBuffer(this.positionBuffer);
+    if (this.artworkTexture) this.gl.deleteTexture(this.artworkTexture);
   }
 
   private location(name: string): WebGLUniformLocation | null {

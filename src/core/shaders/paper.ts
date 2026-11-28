@@ -296,6 +296,10 @@ struct PaperSurface {
   float cockleShade; // broad sheet waviness shading
   float height;      // tooth / fibre height (material units)
   vec2 slope;        // combined height gradient: micro relief + folds + wrinkles
+  vec2 micro;        // relief-scaled tooth / fibre gradient
+  vec2 fold;         // fold + wrinkle gradient
+  float occlusion;   // ambient occlusion in creases
+  vec3 L;            // light direction
   float foldWear;    // 0..1 stressed crease / crest
   float density;     // pulp density 0..1
   float footprint;
@@ -385,6 +389,10 @@ PaperSurface paperEvaluate(vec2 uv, float aspect) {
   surface.cockleShade = cockleShade;
   surface.height = h0;
   surface.slope = micro * u_relief * 0.95 + fold;
+  surface.micro = micro * u_relief * 0.95;
+  surface.fold = fold;
+  surface.occlusion = occlusion;
+  surface.L = L;
   surface.foldWear = foldWear;
   surface.density = density;
   surface.footprint = footprint;

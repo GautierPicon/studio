@@ -1,5 +1,6 @@
 import { GENERATOR_BY_ID, mergePreset } from '../generators';
 import { ArtworkRenderer, renderThumbnail } from '../renderer/renderer';
+import { printShaderParams, printStockSeed, type PrintFinish } from '../print/printFinish';
 import type { DesignLayer, GeneratorId, ParameterValues } from '../../types/design';
 
 export interface ExportConfig {
@@ -15,6 +16,8 @@ export interface ExportConfig {
   backgroundOnly: boolean;
   eclipsePass?: 'geometry' | 'gradient' | 'grain' | 'final';
   eclipseTreatment?: number;
+  /** Print Finish applied to the composition (or just the artwork layer). Never mutates the design. */
+  print?: PrintFinish | null;
 }
 
 export interface ExportTile { x: number; y: number; width: number; height: number; }
@@ -58,6 +61,22 @@ export async function waitForLayerAssets(layers: DesignLayer[]): Promise<void> {
       image.addEventListener('error', () => reject(new Error(`Could not load the ${layer.kind} layer “${layer.name}”.`)), { once: true });
     })];
   }));
+}
+
+/** Layers that go through Print Finish; the rest are composited normally afterwards. Paper substrates never do. */
+export function splitPrintLayers(layers: DesignLayer[], print: PrintFinish): { printed: DesignLayer[]; rest: DesignLayer[] } {
+  const candidates = layers.filter((layer) => !isPaperLayer(layer));
+  const printed = candidates.filter((layer) => print.scope === 'composition' || layer.kind === 'artwork');
+  return { printed, rest: candidates.filter((layer) => !printed.includes(layer)) };
+}
+
+let previewPrintRenderer: ArtworkRenderer | null = null;
+/** Runs the print pass at preview size. The returned canvas is reused: draw it immediately. */
+export function renderPrintPreview(flat: HTMLCanvasElement, print: PrintFinish, width: number, height: number): HTMLCanvasElement {
+  if (!previewPrintRenderer) previewPrintRenderer = new ArtworkRenderer(document.createElement('canvas'));
+  previewPrintRenderer.setArtwork(flat);
+  previewPrintRenderer.render({ generator: 'paper', params: printShaderParams(print), seed: printStockSeed(print), width, height, print: true });
+  return previewPrintRenderer.canvas;
 }
 
 /** Texture layers whose source is a Paper preset id (e.g. `paper-ivory`) render that stock as a full-canvas substrate. */
@@ -186,6 +205,36 @@ export async function renderExport(config: ExportConfig, onProgress?: (progress:
   await document.fonts?.ready;
   await waitForLayerAssets(config.layers);
   const compositionLayers = config.backgroundOnly ? config.layers.filter((layer) => layer.kind === 'artwork') : config.layers;
+  if (config.print?.enabled) {
+    // Print Finish: flatten what is being printed, run the print pass over the same tile plan, then
+    // put anything outside the print scope (e.g. text, when only the artwork is printed) on top.
+    const { printed, rest } = splitPrintLayers(compositionLayers, config.print);
+    const flat = document.createElement('canvas');
+    flat.width = config.width;
+    flat.height = config.height;
+    const flatContext = flat.getContext('2d');
+    if (!flatContext) throw new Error('The browser could not allocate the print source.');
+    drawDesignLayers(flatContext, config.width, config.height, config.width, config.height, printed, true, generatedArtwork);
+    const printRenderer = new ArtworkRenderer(document.createElement('canvas'));
+    try {
+      printRenderer.setArtwork(flat);
+      const shaderParams = printShaderParams(config.print);
+      const printTiles = createTilePlan(config.width, config.height, Math.min(printRenderer.maxTextureSize, 2048));
+      for (const tile of printTiles) {
+        printRenderer.render({
+          generator: 'paper', params: shaderParams, seed: printStockSeed(config.print), print: true,
+          width: tile.width, height: tile.height, fullWidth: config.width, fullHeight: config.height,
+          origin: [tile.x / config.width, tile.y / config.height], tileSize: [tile.width / config.width, tile.height / config.height],
+        });
+        context.putImageData(new ImageData(printRenderer.readPixels(), tile.width, tile.height), tile.x, tile.y);
+      }
+    } finally {
+      printRenderer.dispose();
+    }
+    drawDesignLayers(context, config.width, config.height, config.width, config.height, rest, true, generatedArtwork);
+    const printMime = config.format === 'jpeg' ? 'image/jpeg' : config.format === 'webp' ? 'image/webp' : 'image/png';
+    return toBlob(output, printMime, config.quality);
+  }
   // Paper substrates go through this same tiled export path, then composite beneath the artwork.
   const papers = new Map<string, ImageBitmap>();
   for (const layer of compositionLayers.filter((item) => item.visible && isPaperLayer(item))) {

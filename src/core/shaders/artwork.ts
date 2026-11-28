@@ -1,6 +1,7 @@
 import { ANALOGUE_COMPOSITOR_GLSL, ANALOGUE_GLSL } from './analogue';
 import { LEGACY_GLSL } from './legacy';
 import { PAPER_GLSL } from './paper';
+import { PRINT_GLSL } from './print';
 import { LUNAR_GLSL } from './lunar';
 import { MIDNIGHT_GLSL } from './midnight';
 import { SOLAR_GLSL } from './solar';
@@ -226,6 +227,7 @@ ${ANALOGUE_COMPOSITOR_GLSL}
 ${LUNAR_GLSL}
 ${LEGACY_GLSL}
 ${PAPER_GLSL}
+${PRINT_GLSL}
 
 void main() {
   vec2 uv = uOrigin + vec2(vUv.x, 1.0 - vUv.y) * uTileSize;
@@ -233,6 +235,10 @@ void main() {
   vec2 q = (uv - 0.5) * vec2(aspect, -1.0);
   if (uLegacy == 1) {
     outColor = legacyMain(uv, q, aspect);
+    return;
+  }
+  if (uGenerator == 7) {
+    outColor = printMain(uv, aspect);
     return;
   }
   if (uGenerator == 6) {
