@@ -67,7 +67,7 @@ export const METHOD_DEFAULTS: Record<PrintMethod, Partial<PrintFinish>> = {
   'Screen Print': { spread: 0.7, absorption: 0.35, variation: 0.55, blackDensity: 0.82, pooling: 0.5, dropout: 0.08, stipple: 0.45, halftone: 0, registration: 0.6, saturation: 1.05, contrast: 1.05, maxCoverage: 0.98, limitedPalette: 0 },
   Risograph: { spread: 0.6, absorption: 0.4, variation: 0.6, blackDensity: 0.6, pooling: 0.5, dropout: 0.1, stipple: 0, halftone: 0, registration: 1.8, saturation: 1, contrast: 1, maxCoverage: 0.96, limitedPalette: 0 },
   Offset: { spread: 0.15, absorption: 0.15, variation: 0.05, blackDensity: 0.92, pooling: 0.1, dropout: 0, stipple: 0, halftone: 0.4, registration: 0.15, saturation: 1, contrast: 1.02, maxCoverage: 1, limitedPalette: 0 },
-  Newsprint: { spread: 1.6, absorption: 0.9, variation: 0.5, blackDensity: 0.35, pooling: 0.4, dropout: 0.06, stipple: 0, halftone: 0, registration: 0.4, saturation: 0.85, contrast: 0.94, maxCoverage: 0.94, limitedPalette: 0 },
+  Newsprint: { spread: 0.6, absorption: 0.9, variation: 0.5, blackDensity: 0.55, pooling: 0.4, dropout: 0.03, stipple: 0, halftone: 0, registration: 0.4, saturation: 0.88, contrast: 0.96, maxCoverage: 0.97, limitedPalette: 0 },
 };
 
 export const DEFAULT_PRINT_FINISH: PrintFinish = {
@@ -129,7 +129,7 @@ export interface FinishPreset { id: string; name: string; values: Partial<PrintF
 
 export const FINISH_PRESETS: FinishPreset[] = [
   { id: 'editorial-matte', name: 'Editorial Matte', values: { stock: 'paper-editorial', method: 'Fine Art', spread: 0.2, variation: 0.08, blackDensity: 0.9, textureVisibility: 0.9, relief: 0.8 } },
-  { id: 'folded-poster', name: 'Folded Poster', values: { stock: 'paper-folded', method: 'Fine Art', wear: 0.3, crack: 0.1, imperfections: 0.15, distort: 0.7, variation: 0.14, scanEnabled: true, scanGrain: 0.25, scanSoftness: 0.1 } },
+  { id: 'folded-poster', name: 'Folded Poster', values: { stock: 'paper-folded', method: 'Fine Art', wear: 0.18, crack: 0.05, imperfections: 0.1, distort: 0.7, variation: 0.14, scanEnabled: true, scanGrain: 0.25, scanSoftness: 0.1 } },
   { id: 'fine-art-print', name: 'Fine Art Print', values: { stock: 'paper-cotton', method: 'Fine Art', blackDensity: 0.95, variation: 0.08, textureVisibility: 1, relief: 1 } },
   { id: 'dark-edition', name: 'Dark Edition', values: { stock: 'paper-carbon', method: 'Fine Art', underbase: 0.4, inkDensity: 1, variation: 0.12, blackDensity: 0.7, relief: 0.8 } },
   { id: 'screen-printed', name: 'Screen Printed', values: { stock: 'paper-ivory', method: 'Screen Print', textureVisibility: 1.1 } },

@@ -1,3 +1,5 @@
+import type { PrintFinish } from '../core/print/printFinish';
+
 export type GeneratorId = 'midnight' | 'lunar' | 'eclipse' | 'solar' | 'horizon' | 'leak' | 'midnight-v1' | 'lunar-v1' | 'solar-v1' | 'paper';
 export type EditorSection = 'Composition' | 'Colours' | 'Lighting' | 'Texture' | 'Geometry' | 'Effects' | 'Material' | 'Folds' | 'Ageing' | 'Advanced';
 export type ParameterKind = 'slider' | 'number' | 'color' | 'toggle' | 'select';
@@ -54,6 +56,8 @@ export interface DesignDocument {
   schemaVersion: 1;
   /** Generator configuration version. Missing means the pre-redesign (v1) Midnight, Lunar and Solar. */
   generatorVersion?: number;
+  /** Optional, versioned Print Finish. Absent means the design renders exactly as before. */
+  printFinish?: PrintFinish;
   name: string;
   generator: GeneratorId;
   seed: number;

@@ -114,3 +114,19 @@ test('shows a recovery message when WebGL 2 is unavailable', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'Preview unavailable' })).toBeVisible();
   await expect(page.getByText(/WebGL 2 is unavailable/)).toBeVisible();
 });
+
+test('enables Print Finish, changes stock and method, and removes it again', async ({ page }) => {
+  test.setTimeout(120_000);
+  // a small canvas keeps the software-GL print preview quick in CI
+  await page.evaluate(async () => { const { useEditorStore } = await import('/src/store/editorStore.ts'); useEditorStore.getState().setCanvasSize(480, 480, true); });
+  await page.getByRole('button', { name: 'Enable Print Finish' }).click();
+  await expect(page.getByLabel('Print method')).toBeVisible();
+  await expect(page.locator('.renderer-error')).toHaveCount(0);
+  await page.getByLabel('Paper stock').selectOption('paper-folded');
+  await page.getByLabel('Print method').selectOption('Risograph');
+  await page.getByRole('checkbox', { name: 'Scan treatment' }).check();
+  await expect(page.locator('.renderer-error')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Enable Print Finish' })).toBeVisible();
+  await expect(page.locator('.renderer-error')).toHaveCount(0);
+});

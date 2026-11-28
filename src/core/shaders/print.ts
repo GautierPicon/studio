@@ -82,10 +82,11 @@ vec3 printScreen(vec3 s, vec2 m) {
   float amount = 0.0;
   if (u_printMethod > 0.5 && u_printMethod < 1.5 && u_stipple > 0.01) {
     float cell = 2.1;
-    for (int c = 0; c < 3; c++) {
-      float thr = anHash(floor(m / cell), 961.0 + float(c) * 7.0);
-      dots[c] = smoothstep(thr - 0.12, thr + 0.12, d[c]);
-    }
+    // one threshold shared by all channels: greys stay grey, only tone is stippled
+    // smooth-noise thresholds make rounded, irregular dots; a little cell hash keeps the grain fine
+    float blob = anNoise(rotate2(m, 0.52) / (cell * 0.95), 961.0);
+    float thr = clamp(0.5 + (blob - 0.5) * 1.7 + (anHash(floor(m / cell), 963.0) - 0.5) * 0.35, 0.0, 1.0);
+    for (int c = 0; c < 3; c++) dots[c] = smoothstep(thr - 0.12, thr + 0.12, d[c]);
     amount = u_stipple;
   } else if (u_printMethod > 2.5 && u_printMethod < 3.5 && u_printHalftone > 0.01) {
     float cell = 3.2;
@@ -135,17 +136,23 @@ vec4 printMain(vec2 uv, float aspect) {
     float dB = clamp(1.0 - sB.g * 0.75 - sB.b * 0.25, 0.0, 1.0) * artB.a;
     dA = pow(dA, 0.85) * u_inkDensity;
     dB = pow(dB, 0.85) * u_inkDensity;
-    float grainA = 1.0 - u_inkVariation * (0.25 + 0.75 * anNoise(P.m / 1.6, 951.0)) * (0.6 + P.density * 0.8);
-    float grainB = 1.0 - u_inkVariation * (0.25 + 0.75 * anNoise(P.m / 1.6, 953.0)) * (0.6 + P.density * 0.8);
+    // riso solids are fairly even with a fine pigment mottle; only the tonal range breathes
+    float grainA = 1.0 - u_inkVariation * (0.1 + 0.28 * anNoise(P.m / 1.6, 951.0)) * (0.8 + P.density * 0.4);
+    float grainB = 1.0 - u_inkVariation * (0.1 + 0.28 * anNoise(P.m / 1.6, 953.0)) * (0.8 + P.density * 0.4);
     float pool = clamp(-P.height * 0.35, -1.0, 1.0);
     dA = clamp(dA * grainA * (1.0 + u_inkPooling * pool * 0.4), 0.0, 1.0);
     dB = clamp(dB * grainB * (1.0 + u_inkPooling * pool * 0.4), 0.0, 1.0);
-    float wearMask = 1.0 - u_inkWear * P.foldWear;
+    float wearMask = 1.0 - u_inkWear * max(smoothstep(0.62, 1.0, P.occlusion / (0.0572 * max(u_foldDepth, 0.05))) * (0.3 + 0.7 * smoothstep(0.25, 0.8, anFbm(P.m / 70.0 + 13.0, vec2(1.0), 915.0))) * 0.9, P.foldWear * 0.3);
     dA *= wearMask;
     dB *= wearMask;
     vec3 inkA = srgbToLinear(uInkA);
     vec3 inkB = srgbToLinear(uInkB);
-    vec3 printed = paperLin * mix(vec3(1.0), inkA, dA) * mix(vec3(1.0), inkB, dB);
+    // third plate: a near-black ink picks up the darks, as in a real riso job
+    vec4 artK = printArt(artUv - regA * 0.6, aspect, radius);
+    float dK = smoothstep(0.4, 0.07, printLuma(linearToSrgb(artK.rgb))) * artK.a * u_inkDensity;
+    dK *= 1.0 - u_inkVariation * (0.06 + 0.2 * anNoise(P.m / 1.6, 955.0));
+    vec3 inkK = srgbToLinear(vec3(0.075, 0.075, 0.09));
+    vec3 printed = paperLin * mix(vec3(1.0), inkA, dA) * mix(vec3(1.0), inkB, dB) * mix(vec3(1.0), inkK, clamp(dK * wearMask, 0.0, 1.0));
     a = printed;
     alpha = 1.0;
   } else {
@@ -179,10 +186,13 @@ vec4 printMain(vec2 uv, float aspect) {
     float peak = smoothstep(0.55, 1.0, 0.5 + P.height * 0.45 + v * 0.35);
     cov *= 1.0 - u_inkDropout * peak;
     // (9) wear: ink lost along stressed creases and crests, cracked into flakes
+    // wear follows the crease centre (a smooth worn line), not the paper's beaded stress mask
+    float creaseCentre = smoothstep(0.62, 1.0, P.occlusion / (0.0572 * max(u_foldDepth, 0.05))) * (0.3 + 0.7 * smoothstep(0.25, 0.8, anFbm(P.m / 70.0 + 13.0, vec2(1.0), 915.0)));
+    float wearSignal = max(creaseCentre * 0.9, P.foldWear * 0.3) * min(u_printFoldVis, 1.0);
     float crack = smoothstep(0.5, 0.78, anFbm(P.m / 6.0, vec2(1.0), 911.0));
-    cov *= 1.0 - u_inkWear * P.foldWear * (0.4 + 0.5 * crack);
-    cov *= 1.0 - u_inkCrack * P.foldWear * crack;
-    float scuff = smoothstep(0.66, 0.95, anFbm(P.m * vec2(1.0 / 60.0, 1.0 / 16.0), vec2(1.0), 921.0));
+    cov *= 1.0 - u_inkWear * wearSignal * (0.75 + 0.25 * crack);
+    cov *= 1.0 - u_inkCrack * wearSignal * crack * 0.7;
+    float scuff = smoothstep(0.66, 0.95, anFbm(P.m * vec2(1.0 / 90.0, 1.0 / 55.0), vec2(1.0), 921.0));
     cov *= 1.0 - u_imperfections * 0.1 * scuff;
     cov = clamp(cov, 0.0, 1.0);
 
@@ -207,7 +217,8 @@ vec4 printMain(vec2 uv, float aspect) {
   float lit = dot(normal, P.L) / P.L.z;
   float shade = 1.0 + (lit - 1.0) * u_lightIntensity + P.cockleShade;
   vec3 printed = a * shade;
-  printed += (shade - 1.0) * 0.05 * (1.0 - smoothstep(0.0, 0.18, printLuma(printed)));
+  // a faint lift so relief still reads on dark stock; light stock keeps its blacks untouched
+  printed += (shade - 1.0) * 0.05 * (1.0 - smoothstep(0.0, 0.18, printLuma(printed))) * (1.0 - smoothstep(0.16, 0.45, paperLum));
 
   // master intensity: 0 shows the original artwork on a plain sheet
   printed = mix(original, printed, clamp(u_printIntensity, 0.0, 1.0));

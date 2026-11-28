@@ -6,8 +6,9 @@ import {
 } from 'lucide-react';
 import { GENERATORS, GENERATOR_BY_ID, allPresets, createDefaultParams, mergePreset } from '../core/generators';
 import { renderThumbnail, ArtworkRenderer } from '../core/renderer/renderer';
+import { PrintFinishPanel } from './PrintFinishPanel';
 import { createVariations } from '../core/random/variations';
-import { downloadBlob, drawDesignLayers, isPaperLayer, previewPaperLookup, renderExport } from '../core/export/exportArtwork';
+import { downloadBlob, drawDesignLayers, isPaperLayer, previewPaperLookup, renderExport, renderPrintPreview, splitPrintLayers } from '../core/export/exportArtwork';
 import { createDocument, deleteDesign, listDesigns, loadAutosave, saveAutosave, saveDesign, validateDesign, type StoredDesign } from '../features/persistence/designs';
 import { useEditorStore, type RandomizeScope, type SidebarPanel } from '../store/editorStore';
 import type { DesignLayer, EditorSection, GeneratorId, ParameterDefinition, ParameterValues, PresetDefinition } from '../types/design';
@@ -29,6 +30,7 @@ function makeDocument() {
     width: state.width,
     height: state.height,
     layers: state.layers,
+    ...(state.printFinish ? { printFinish: state.printFinish } : {}),
   });
 }
 
@@ -121,7 +123,7 @@ export default function App() {
         return;
       }
       const doc = validation.document;
-      useEditorStore.getState().loadSnapshot({ generator: doc.generator, seed: doc.seed, params: doc.params, width: doc.width, height: doc.height, layers: doc.layers }, doc.name);
+      useEditorStore.getState().loadSnapshot({ generator: doc.generator, seed: doc.seed, params: doc.params, width: doc.width, height: doc.height, layers: doc.layers, printFinish: doc.printFinish ?? null }, doc.name);
       setToast('Design opened');
     }).catch(() => setToast('Could not read that design file.'));
   }, []);
@@ -391,6 +393,8 @@ function CanvasWorkspace({ onRenderingChange, onZoomPercent, fullPreview, onEnte
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
   const layers = useStore((state) => state.layers);
+  const printFinish = useStore((state) => state.printFinish);
+  const flatCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const selectedLayerId = useStore((state) => state.selectedLayerId);
   const zoom = useStore((state) => state.zoom);
   const setZoom = useStore((state) => state.setZoom);
@@ -443,7 +447,9 @@ function CanvasWorkspace({ onRenderingChange, onZoomPercent, fullPreview, onEnte
     if (rendererError) return;
     const renderer = rendererRef.current;
     if (!renderer || !canvasRef.current || viewSize.width === 0) return;
-    const factor = Math.min(1, 1800 / width, 1800 / height);
+    // the print pass is heavier than plain artwork, so its interactive preview is capped lower; exports are full resolution
+    const previewLimit = printFinish?.enabled ? 1100 : 1800;
+    const factor = Math.min(1, previewLimit / width, previewLimit / height);
     const previewWidth = Math.max(32, Math.round(width * factor));
     const previewHeight = Math.max(32, Math.round(height * factor));
     const frame = window.requestAnimationFrame(() => {
@@ -471,8 +477,26 @@ function CanvasWorkspace({ onRenderingChange, onZoomPercent, fullPreview, onEnte
     const context = canvas.getContext('2d');
     if (!context) return;
     context.clearRect(0, 0, previewWidth, previewHeight);
+    if (printFinish?.enabled) {
+      // Print Finish preview: flatten what is printed, run the GL print pass, draw the rest on top.
+      const { printed, rest } = splitPrintLayers(layers, printFinish);
+      const flat = flatCanvasRef.current ?? (flatCanvasRef.current = document.createElement('canvas'));
+      flat.width = previewWidth;
+      flat.height = previewHeight;
+      const flatContext = flat.getContext('2d');
+      if (flatContext) {
+        drawDesignLayers(flatContext, previewWidth, previewHeight, width, height, printed, true, canvasRef.current ?? undefined);
+        try {
+          context.drawImage(renderPrintPreview(flat, printFinish, previewWidth, previewHeight), 0, 0);
+          drawDesignLayers(context, previewWidth, previewHeight, width, height, rest, true, canvasRef.current ?? undefined);
+          return;
+        } catch (error) {
+          setRendererError(error instanceof Error ? error.message : 'Print Finish could not render.');
+        }
+      }
+    }
     drawDesignLayers(context, previewWidth, previewHeight, width, height, layers, true, canvasRef.current ?? undefined, previewPaperLookup);
-  }, [assetVersion, height, layers, previewVersion, width]);
+  }, [assetVersion, height, layers, previewVersion, printFinish, width]);
 
   useEffect(() => {
     const refresh = () => setAssetVersion((value) => value + 1);
@@ -612,6 +636,7 @@ function Inspector() {
       <div className="control-row control-select-row"><label>Blend mode</label><select value={selected.blendMode} onChange={(event) => updateLayer(selected.id, { blendMode: event.target.value as DesignLayer['blendMode'] })}>{LAYER_BLEND.map((mode) => <option key={mode} value={mode}>{mode.replace('-', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}</option>)}</select></div>
       <div className="control-row control-text-row"><label>Layer name</label><input value={selected.name} onChange={(event) => updateLayer(selected.id, { name: event.target.value })} /></div>
       <div className="inspector-actions"><button onClick={() => useEditorStore.getState().duplicateLayer(selected.id)}><Copy size={14} /> Duplicate</button><button onClick={() => updateLayer(selected.id, { locked: !selected.locked })}>{selected.locked ? <Unlock size={14} /> : <Lock size={14} />}{selected.locked ? 'Unlock' : 'Lock'}</button></div>
+      <PrintFinishPanel />
     </div>
   </aside>;
 
@@ -643,6 +668,7 @@ function Inspector() {
         <SliderControl label="Opacity" value={selected.opacity} min={0} max={1} step={0.01} onChange={(value) => updateLayer(selected.id, { opacity: value }, false)} beginEdit={() => useEditorStore.getState().beginEdit()} suffix="%" displayFactor={100} />
         <div className="inspector-actions"><button onClick={() => updateLayer(selected.id, { visible: !selected.visible })}>{selected.visible ? <EyeOff size={14} /> : <Eye size={14} />}{selected.visible ? 'Hide artwork' : 'Show artwork'}</button><button onClick={() => updateLayer(selected.id, { locked: !selected.locked })}>{selected.locked ? <Unlock size={14} /> : <Lock size={14} />}{selected.locked ? 'Unlock' : 'Lock'}</button></div>
       </section>}
+      <PrintFinishPanel />
       <div className="inspector-footer"><span className="inspector-seed-dot" />Seed <b>{seed}</b><button className="quiet-icon" aria-label="Randomise this generator" title="Randomise everything" onClick={() => useEditorStore.getState().randomize('all')}><Shuffle size={14} /></button></div>
     </div>
   </aside>;
@@ -714,7 +740,7 @@ function normalizeHex(value: string): string {
   return '#000000';
 }
 
-function SliderControl({ label, value, min, max, step, onChange, beginEdit, suffix, lock, onToggleLock, displayFactor = 1 }: {
+export function SliderControl({ label, value, min, max, step, onChange, beginEdit, suffix, lock, onToggleLock, displayFactor = 1 }: {
   label: string; value: number; min: number; max: number; step: number; onChange: (value: number) => void; beginEdit: () => void;
   suffix?: string; lock?: boolean; onToggleLock?: () => void; displayFactor?: number;
 }) {
@@ -786,6 +812,7 @@ function VariationDialog({ onClose }: { onClose: () => void }) {
 }
 
 function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone: (message: string) => void }) {
+  const printFinish = useStore((value) => value.printFinish);
   const generator = useStore((value) => value.generator);
   const seed = useStore((value) => value.seed);
   const params = useStore((value) => value.params);
@@ -807,10 +834,10 @@ function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone: (messa
     setWorking(true);
     try {
       if (format === 'json') {
-        const document = createDocument({ name: designName, generator, seed, params, width, height, layers });
+        const document = createDocument({ name: designName, generator, seed, params, width, height, layers, ...(printFinish ? { printFinish } : {}) });
         downloadBlob(new Blob([JSON.stringify(document, null, 2)], { type: 'application/json' }), `${filename || 'elaris-study'}.json`);
       } else {
-        const blob = await renderExport({ generator, params, seed, width: w, height: h, layers, format, quality, filename, backgroundOnly }, (value) => setProgress(value));
+        const blob = await renderExport({ generator, params, seed, width: w, height: h, layers, format, quality, filename, backgroundOnly, print: printFinish }, (value) => setProgress(value));
         const extension = format === 'jpeg' ? 'jpg' : format;
         downloadBlob(blob, `${filename || 'elaris-study'}.${extension}`);
       }

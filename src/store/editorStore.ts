@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { isPaperLayer } from '../core/export/exportArtwork';
 import { createDefaultParams, GENERATOR_BY_ID, mergePreset } from '../core/generators';
+import type { PrintFinish } from '../core/print/printFinish';
 import { createRng, randomSeed, stableSeed } from '../core/random/prng';
 import type { EditorSection, GeneratorId, ParameterValues, PresetDefinition, DesignLayer } from '../types/design';
 
@@ -14,6 +15,8 @@ interface Snapshot {
   width: number;
   height: number;
   layers: DesignLayer[];
+  /** Non-destructive Print Finish; null or absent = off. Part of the snapshot, so it is undoable. */
+  printFinish?: PrintFinish | null;
 }
 
 interface EditorState extends Snapshot {
@@ -37,6 +40,7 @@ interface EditorState extends Snapshot {
   setZoom: (zoom: number) => void;
   addLayer: (kind: DesignLayer['kind'], source?: string) => void;
   setPaperBackground: (presetId: string | null) => void;
+  setPrintFinish: (next: PrintFinish | null, history?: boolean) => void;
   addTemplate: (template: 'release' | 'milestone' | 'sneak-peek') => void;
   updateLayer: (id: string, values: Partial<DesignLayer>, history?: boolean) => void;
   beginEdit: () => void;
@@ -60,6 +64,7 @@ function cloneSnapshot(state: Snapshot): Snapshot {
     width: state.width,
     height: state.height,
     layers: state.layers.map((layer) => ({ ...layer })),
+    printFinish: state.printFinish ? { ...state.printFinish } : null,
   };
 }
 
@@ -71,6 +76,7 @@ const initialLayer: DesignLayer = {
 const initial: Snapshot = {
   generator: 'midnight', seed: 72631, params: mergePreset(GENERATOR_BY_ID.midnight.presets[0]), width: 1600, height: 1600,
   layers: [initialLayer],
+  printFinish: null,
 };
 
 function id(): string {
@@ -161,6 +167,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       };
       commit({ layers: [...get().layers, layer] });
       set({ selectedLayerId: layer.id, sidebarPanel: 'layers' });
+    },
+    setPrintFinish: (printFinish, history = true) => {
+      if (history) commit({ printFinish });
+      else set({ printFinish });
     },
     setPaperBackground: (presetId) => {
       const layers = get().layers;

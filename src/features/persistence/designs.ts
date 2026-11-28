@@ -1,6 +1,7 @@
 import type { DesignDocument, GeneratorId, ParameterValues, DesignLayer } from '../../types/design';
 import { GENERATOR_BY_ID } from '../../core/generators';
 import { legacyIdFor } from '../../core/generators/legacy';
+import { normalizePrintFinish } from '../../core/print/printFinish';
 
 const DB_NAME = 'elaris-studio';
 const STORE_NAME = 'designs';
@@ -118,7 +119,14 @@ export function validateDesign(value: unknown): ValidationResult {
   if (!layers.every((layer) => isValidLayer(layer) && layer.opacity >= 0 && layer.opacity <= 1 && layer.scale > 0 && layer.scale <= 100 && layer.x >= 0 && layer.x <= 1 && layer.y >= 0 && layer.y <= 1 && LAYER_BLEND_MODES.includes(layer.blendMode))) {
     return { ok: false, errors: ['Layer position, scale, opacity, or blend mode is outside supported bounds.'] };
   }
-  return { ok: true, document: { ...(input as DesignDocument), params: normalizedParams } };
+  const document: DesignDocument = { ...(input as DesignDocument), params: normalizedParams };
+  if (input.printFinish === null || input.printFinish === undefined) delete document.printFinish;
+  else {
+    const print = normalizePrintFinish(input.printFinish);
+    if (!print.ok) return { ok: false, errors: [print.error] };
+    document.printFinish = print.print;
+  }
+  return { ok: true, document };
 }
 
 /** Generator configuration version written into new documents. Version 1 is the pre-redesign Midnight, Lunar and Solar. */

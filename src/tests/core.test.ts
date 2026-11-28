@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { interpolateOklab } from '../core/colors/interpolate';
 import { createTilePlan } from '../core/export/exportArtwork';
 import { allPresets, createDefaultParams, GENERATORS, GENERATOR_BY_ID } from '../core/generators';
+import { applyPrintMethod, createPrintFinish, FINISH_PRESETS, finishFromPreset, normalizePrintFinish, printShaderParams } from '../core/print/printFinish';
 import { createRng } from '../core/random/prng';
 import { createVariations } from '../core/random/variations';
 import { createDocument, deleteDesign, listDesigns, loadAutosave, saveAutosave, saveDesign, validateDesign } from '../features/persistence/designs';
@@ -223,6 +224,65 @@ describe('colour and export helpers', () => {
       const without = useEditorStore.getState().layers;
       expect(without.some((layer) => layer.kind === 'texture')).toBe(false);
       expect(without.find((layer) => layer.kind === 'artwork')?.blendMode).toBe('normal');
+    });
+  });
+
+  describe('print finish', () => {
+    it('ships eight finish presets that all validate', () => {
+      expect(FINISH_PRESETS.map((preset) => preset.name)).toEqual(['Editorial Matte', 'Folded Poster', 'Fine Art Print', 'Dark Edition', 'Screen Printed', 'Archive Print', 'Independent Magazine', 'Riso Edition']);
+      for (const preset of FINISH_PRESETS) expect(normalizePrintFinish(finishFromPreset(preset)).ok).toBe(true);
+    });
+
+    it('rejects unknown versions, stocks, methods and non-finite values', () => {
+      const good = createPrintFinish();
+      expect(normalizePrintFinish({ ...good, version: 2 }).ok).toBe(false);
+      expect(normalizePrintFinish({ ...good, stock: 'paper-missing' }).ok).toBe(false);
+      expect(normalizePrintFinish({ ...good, method: 'Lithograph' }).ok).toBe(false);
+      expect(normalizePrintFinish({ ...good, inkDensity: 'dense' }).ok).toBe(false);
+    });
+
+    it('fills settings added later from the defaults and drops unknown ones', () => {
+      const { inkDensity: _removed, ...partial } = createPrintFinish();
+      const result = normalizePrintFinish({ ...partial, notASetting: 3 });
+      expect(result.ok && result.print.inkDensity).toBe(1);
+      expect(result.ok && 'notASetting' in result.print).toBe(false);
+    });
+
+    it('saves and reopens a finished design, and leaves older designs without a finish untouched', () => {
+      const print = finishFromPreset(FINISH_PRESETS[1]);
+      const withPrint = createDocument({ name: 'Finished', ...makeSnapshot('horizon'), printFinish: print });
+      const reopened = validateDesign(JSON.parse(JSON.stringify(withPrint)));
+      expect(reopened.ok && reopened.document.printFinish).toEqual(print);
+      const plain = createDocument({ name: 'Plain', ...makeSnapshot('horizon') });
+      expect('printFinish' in plain).toBe(false);
+      const plainReopened = validateDesign(JSON.parse(JSON.stringify(plain)));
+      expect(plainReopened.ok && plainReopened.document.printFinish).toBeUndefined();
+      expect(validateDesign({ ...JSON.parse(JSON.stringify(withPrint)), printFinish: { ...print, version: 9 } }).ok).toBe(false);
+    });
+
+    it('selecting a method applies that method\'s ink model, and print edits undo and redo', () => {
+      const riso = applyPrintMethod(createPrintFinish(), 'Risograph');
+      expect(riso.registration).toBeGreaterThan(1);
+      expect(applyPrintMethod(riso, 'Fine Art').registration).toBe(0);
+      const store = useEditorStore.getState();
+      expect(store.printFinish ?? null).toBeNull();
+      store.setPrintFinish(createPrintFinish());
+      expect(useEditorStore.getState().printFinish?.enabled).toBe(true);
+      useEditorStore.getState().setPrintFinish({ ...createPrintFinish(), inkDensity: 0.6 });
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().printFinish?.inkDensity).toBe(1);
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().printFinish).toBeNull();
+      useEditorStore.getState().redo();
+      expect(useEditorStore.getState().printFinish?.enabled).toBe(true);
+    });
+
+    it('maps a finish to paper shader inputs without changing the stock definition', () => {
+      const params = printShaderParams(createPrintFinish({ stock: 'paper-crumpled', wrinkle: 0.5, textureVisibility: 0.5 }));
+      const stock = GENERATOR_BY_ID.paper.presets.find((preset) => preset.id === 'paper-crumpled')!;
+      expect(params.crumple).toBeCloseTo(Number(stock.params.crumple) * 0.5);
+      expect(params.printMethod).toBe(0);
+      expect(stock.params.crumple).toBe(0.8);
     });
   });
 });
