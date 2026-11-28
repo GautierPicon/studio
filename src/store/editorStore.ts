@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isPaperLayer } from '../core/export/exportArtwork';
 import { createDefaultParams, GENERATOR_BY_ID, mergePreset } from '../core/generators';
 import { createRng, randomSeed, stableSeed } from '../core/random/prng';
 import type { EditorSection, GeneratorId, ParameterValues, PresetDefinition, DesignLayer } from '../types/design';
@@ -35,6 +36,7 @@ interface EditorState extends Snapshot {
   setSidebarPanel: (panel: SidebarPanel) => void;
   setZoom: (zoom: number) => void;
   addLayer: (kind: DesignLayer['kind'], source?: string) => void;
+  setPaperBackground: (presetId: string | null) => void;
   addTemplate: (template: 'release' | 'milestone' | 'sneak-peek') => void;
   updateLayer: (id: string, values: Partial<DesignLayer>, history?: boolean) => void;
   beginEdit: () => void;
@@ -159,6 +161,25 @@ export const useEditorStore = create<EditorState>((set, get) => {
       };
       commit({ layers: [...get().layers, layer] });
       set({ selectedLayerId: layer.id, sidebarPanel: 'layers' });
+    },
+    setPaperBackground: (presetId) => {
+      const layers = get().layers;
+      const rest = layers.filter((layer) => !isPaperLayer(layer));
+      if (!presetId) {
+        // removing the substrate returns artwork to normal blending
+        commit({ layers: rest.map((layer) => layer.kind === 'artwork' && (layer.blendMode === 'multiply' || layer.blendMode === 'screen') ? { ...layer, blendMode: 'normal' as const } : layer) });
+        return;
+      }
+      const existing = layers.find((layer) => isPaperLayer(layer));
+      const paper: DesignLayer = existing
+        ? { ...existing, source: presetId, name: `Paper · ${presetId.replace('paper-', '')}` }
+        : { id: id(), name: `Paper · ${presetId.replace('paper-', '')}`, kind: 'texture', visible: true, locked: false, opacity: 1, blendMode: 'normal', x: 0.5, y: 0.5, scale: 1, rotation: 0, source: presetId };
+      // ink on light grounds prints into the sheet (multiply); light on dark grounds adds to it (screen)
+      const ground = String(get().params.background ?? '#ffffff').replace('#', '');
+      const value = Number.parseInt(ground.length === 6 ? ground : 'ffffff', 16);
+      const luminance = (0.2126 * (value >> 16 & 255) + 0.7152 * (value >> 8 & 255) + 0.0722 * (value & 255)) / 255;
+      const blendMode = luminance < 0.35 ? 'screen' as const : 'multiply' as const;
+      commit({ layers: [paper, ...rest.map((layer) => layer.kind === 'artwork' ? { ...layer, blendMode } : layer)] });
     },
     addTemplate: (template) => {
       const textLayer = (name: string, content: string, x: number, y: number, fontSize: number, fontWeight: number, color = '#f5f2eb', letterSpacing = 0): DesignLayer => ({

@@ -11,7 +11,7 @@ import { chromium } from '@playwright/test';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => { const index = args.indexOf(`--${name}`); return index >= 0 ? args[index + 1] : fallback; };
-const target = args.find((arg) => !arg.startsWith('--') && ['midnight', 'lunar', 'solar', 'horizon', 'leak', 'midnight-v1', 'lunar-v1', 'solar-v1', 'all'].includes(arg)) ?? 'all';
+const target = args.find((arg) => !arg.startsWith('--') && ['paper', 'midnight', 'lunar', 'solar', 'horizon', 'leak', 'midnight-v1', 'lunar-v1', 'solar-v1', 'all'].includes(arg)) ?? 'all';
 const size = Number(option('size', 1600));
 const onlyPreset = option('preset', null);
 const overrides = Object.fromEntries(args.flatMap((a, i) => args[i - 1] === '--set' ? [a.split('=')] : []).map(([k, v]) => [k, Number(v)]));
@@ -43,9 +43,12 @@ try {
       const presets = generator.presets.filter((preset) => !onlyPreset || preset.id === onlyPreset);
       const files = [];
       if (wide) {
-        const preset = presets[0];
-        const blob = await renderExport({ generator: generatorId, params: { ...mergePreset(preset), ...overrides }, seed: preset.seed, width: 3840, height: 2160, layers: [layer], format: 'png', quality: 1, filename: `${preset.id}.png`, backgroundOnly: false });
-        return { files: [{ filename: `4k-${preset.id}.png`, dataUrl: await toDataUrl(blob), detail: null }], sheet: null };
+        const out = [];
+        for (const preset of presets) {
+          const blob = await renderExport({ generator: generatorId, params: { ...mergePreset(preset), ...overrides }, seed: preset.seed, width: 3840, height: 2160, layers: [layer], format: 'png', quality: 1, filename: `${preset.id}.png`, backgroundOnly: false });
+          out.push({ filename: `4k-${preset.id}.png`, dataUrl: await toDataUrl(blob), detail: null });
+        }
+        return { files: out, sheet: null };
       }
       for (const [index, preset] of presets.entries()) {
         const blob = await renderExport({ generator: generatorId, params: { ...mergePreset(preset), ...overrides }, seed: preset.seed, width: size, height: size, layers: [layer], format: 'png', quality: 1, filename: `${preset.id}.png`, backgroundOnly: false });

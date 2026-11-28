@@ -7,7 +7,7 @@ import { createRng } from '../core/random/prng';
 import { createVariations } from '../core/random/variations';
 import { createDocument, deleteDesign, listDesigns, loadAutosave, saveAutosave, saveDesign, validateDesign } from '../features/persistence/designs';
 import { useEditorStore } from '../store/editorStore';
-import type { DesignLayer, GeneratorId } from '../types/design';
+import type { DesignLayer, GeneratorId, ParameterValues } from '../types/design';
 
 const artworkLayer: DesignLayer = {
   id: 'art', name: 'Artwork', kind: 'artwork', visible: true, locked: false, opacity: 1, blendMode: 'normal', x: 0.5, y: 0.5, scale: 1, rotation: 0,
@@ -186,7 +186,43 @@ describe('colour and export helpers', () => {
     it('hides legacy generators from the generator list and preset library', () => {
       expect(GENERATORS.some((generator) => generator.id.endsWith('-v1'))).toBe(false);
       expect(allPresets().some((preset) => preset.generator.endsWith('-v1'))).toBe(false);
-      expect(GENERATORS.map((generator) => generator.id)).toEqual(['midnight', 'lunar', 'eclipse', 'solar', 'horizon', 'leak']);
+      expect(GENERATORS.map((generator) => generator.id)).toEqual(['midnight', 'lunar', 'eclipse', 'solar', 'horizon', 'leak', 'paper']);
+    });
+  });
+
+  describe('paper generator', () => {
+    it('ships six blank stocks with folds and ageing off unless the stock needs them', () => {
+      const presets = GENERATOR_BY_ID.paper.presets;
+      expect(presets.map((preset) => preset.name)).toEqual(['Ivory', 'Cotton', 'Pulp', 'Folded', 'Carbon', 'Archive']);
+      const merged = (name: string) => ({ ...GENERATOR_BY_ID.paper.defaults, ...presets.find((preset) => preset.name === name)!.params });
+      for (const name of ['Ivory', 'Cotton', 'Pulp', 'Carbon', 'Archive']) expect(merged(name).foldEnabled).toBe(false);
+      expect(merged('Folded').foldEnabled).toBe(true);
+      for (const name of ['Ivory', 'Cotton', 'Pulp', 'Folded', 'Carbon']) expect(merged(name).age).toBe(0);
+      expect(merged('Archive').age).toBeGreaterThan(0);
+    });
+
+    it('validates its own defaults and presets', () => {
+      for (const preset of GENERATOR_BY_ID.paper.presets) {
+        const result = validateDesign(createDocument({ name: preset.name, ...makeSnapshot('paper'), params: { ...GENERATOR_BY_ID.paper.defaults, ...preset.params } as ParameterValues }));
+        expect(result.ok).toBe(true);
+      }
+    });
+  });
+
+  describe('paper background', () => {
+    it('places a paper substrate beneath the artwork and removes it cleanly', () => {
+      useEditorStore.getState().setGenerator('lunar');
+      useEditorStore.getState().setPaperBackground('paper-ivory');
+      const withPaper = useEditorStore.getState().layers;
+      expect(withPaper[0].kind).toBe('texture');
+      expect(withPaper[0].source).toBe('paper-ivory');
+      expect(withPaper.find((layer) => layer.kind === 'artwork')?.blendMode).toBe('multiply');
+      useEditorStore.getState().setPaperBackground('paper-cotton');
+      expect(useEditorStore.getState().layers.filter((layer) => layer.kind === 'texture')).toHaveLength(1);
+      useEditorStore.getState().setPaperBackground(null);
+      const without = useEditorStore.getState().layers;
+      expect(without.some((layer) => layer.kind === 'texture')).toBe(false);
+      expect(without.find((layer) => layer.kind === 'artwork')?.blendMode).toBe('normal');
     });
   });
 });

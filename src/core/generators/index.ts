@@ -2,6 +2,7 @@ import type { GeneratorId, ParameterDefinition, ParameterValues, PresetDefinitio
 import { analogueGenerators } from './analogue';
 import { LEGACY_GENERATOR_IDS, legacyGenerators } from './legacy';
 import { lunarGenerator } from './lunar';
+import { paperGenerator } from './paper';
 import { solarGenerator } from './solar';
 import type { GeneratorDefinition } from './types';
 
@@ -52,10 +53,11 @@ const generators: GeneratorDefinition[] = [
   },
   solarGenerator,
   ...analogueGenerators,
+  paperGenerator,
   ...legacyGenerators,
 ];
 
-const GENERATOR_ORDER: GeneratorId[] = ['midnight', 'lunar', 'eclipse', 'solar', 'horizon', 'leak'];
+const GENERATOR_ORDER: GeneratorId[] = ['midnight', 'lunar', 'eclipse', 'solar', 'horizon', 'leak', 'paper'];
 export const GENERATORS = generators.filter((generator) => !(LEGACY_GENERATOR_IDS as readonly string[]).includes(generator.id)).sort((a, b) => GENERATOR_ORDER.indexOf(a.id) - GENERATOR_ORDER.indexOf(b.id));
 export const GENERATOR_BY_ID = Object.fromEntries(generators.map((generator) => [generator.id, generator])) as Record<GeneratorId, GeneratorDefinition>;
 

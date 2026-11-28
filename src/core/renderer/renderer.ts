@@ -15,10 +15,13 @@ const UNIFORM_DEFAULTS: Record<string, number> = {
   guides: 0, guideWidth: 0.0015, lightX: 0.5, lightY: 0.35, lightDirection: 0, spread: 0.7, separation: 0.04,
   streak: 0.45, blur: 0.7, saturation: 0.9,
   coolAccent: 0.5, edgeBurn: 0.3, banding: 0.4, clipping: 0.5, warmth: 0.5, dust: 0.3, gaps: 0.4, halation: 0.4, grainShadow: 1, grainMid: 1, grainHigh: 1, coronaReach: 1, coronaFalloff: 2.2, bleed: 0.4, spotInk: 0,
+  fibreDensity: 0.3, fibreSize: 1, fibreVisibility: 0.3, fibreCurl: 0.2, fibreBias: 0, fibreAngle: 0, fibreLight: 0.5, tooth: 0.5, toothScale: 1,
+  pulp: 0.3, inclusions: 0, relief: 0.5, cockle: 0.3, lightIntensity: 0.9, foldEnabled: 0, foldPosition: 0.5, foldAngle: 0, foldDepth: 0.5,
+  foldSoftness: 0.4, foldCount: 2, foldWear: 0.5, age: 0, yellowing: 0.5, edgeWear: 0.4,
   ...Object.fromEntries([0, 1, 2, 3].flatMap((index) => ['x', 'y', 'a', 'w', 'l', 'g'].map((key) => [`lk${index}${key}`, key === 'g' ? 0 : 0.5]))),
 };
 
-const GENERATOR_INDEX: Record<GeneratorId, number> = { midnight: 0, lunar: 1, eclipse: 2, solar: 3, horizon: 4, leak: 5, 'midnight-v1': 0, 'lunar-v1': 1, 'solar-v1': 3 };
+const GENERATOR_INDEX: Record<GeneratorId, number> = { midnight: 0, lunar: 1, eclipse: 2, solar: 3, horizon: 4, leak: 5, 'midnight-v1': 0, 'lunar-v1': 1, 'solar-v1': 3, paper: 6 };
 const COMBINED_ECLIPSE_TREATMENT = 5;
 const COMPOSITION_MODES: Record<GeneratorId, string[]> = {
   midnight: ['Atmospheric horizon', 'Curved planetary limb', 'Diffused light leak', 'Off-centre colour field', 'Abstract optical blur', 'Minimal monochromatic atmosphere'],
@@ -27,6 +30,7 @@ const COMPOSITION_MODES: Record<GeneratorId, string[]> = {
   solar: [],
   horizon: [],
   leak: [],
+  paper: [],
   'midnight-v1': ['Atmospheric horizon', 'Curved planetary limb', 'Diffused light leak', 'Off-centre colour field', 'Abstract optical blur', 'Minimal monochromatic atmosphere'],
   'lunar-v1': ['Total solar eclipse', 'Offset celestial body', 'Cropped planetary disc', 'Orbital alignment', 'Overlapping celestial bodies', 'Minimal astronomical diagram'],
   'solar-v1': ['Radiant horizon', 'Off-centre flare', 'Chromatic field'],

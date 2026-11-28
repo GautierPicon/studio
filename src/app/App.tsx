@@ -7,12 +7,12 @@ import {
 import { GENERATORS, GENERATOR_BY_ID, allPresets, createDefaultParams, mergePreset } from '../core/generators';
 import { renderThumbnail, ArtworkRenderer } from '../core/renderer/renderer';
 import { createVariations } from '../core/random/variations';
-import { downloadBlob, drawDesignLayers, renderExport } from '../core/export/exportArtwork';
+import { downloadBlob, drawDesignLayers, isPaperLayer, previewPaperLookup, renderExport } from '../core/export/exportArtwork';
 import { createDocument, deleteDesign, listDesigns, loadAutosave, saveAutosave, saveDesign, validateDesign, type StoredDesign } from '../features/persistence/designs';
 import { useEditorStore, type RandomizeScope, type SidebarPanel } from '../store/editorStore';
 import type { DesignLayer, EditorSection, GeneratorId, ParameterDefinition, ParameterValues, PresetDefinition } from '../types/design';
 
-const SECTION_ORDER: EditorSection[] = ['Composition', 'Colours', 'Lighting', 'Texture', 'Geometry', 'Effects'];
+const SECTION_ORDER: EditorSection[] = ['Composition', 'Colours', 'Material', 'Lighting', 'Texture', 'Geometry', 'Folds', 'Ageing', 'Effects', 'Advanced'];
 const LAYER_BLEND: DesignLayer['blendMode'][] = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'hard-light', 'darken', 'lighten', 'difference'];
 
 function useStore<T>(selector: (state: ReturnType<typeof useEditorStore.getState>) => T): T {
@@ -292,6 +292,7 @@ function Sidebar({ savedDesigns, savedError, onVariations, onImportImage, onOpen
           <button onClick={() => onImportImage('image')}><ImageIcon size={14} /> Image</button>
           <button onClick={() => onImportImage('logo')}><ImageIcon size={14} /> Logo</button>
         </div>
+        <PaperBackgroundControl />
         <div className="template-heading">Templates</div>
         <div className="template-actions"><button onClick={() => addTemplate('release')}>Release</button><button onClick={() => addTemplate('sneak-peek')}>Sneak peek</button><button onClick={() => addTemplate('milestone')}>Milestone</button></div>
         <div className="layer-list">
@@ -325,6 +326,20 @@ function Sidebar({ savedDesigns, savedError, onVariations, onImportImage, onOpen
       <div className="sidebar-footer"><span className="local-dot" />Local workspace<span className="sidebar-version">v0.1</span></div>
     </aside>
   );
+}
+
+/** Puts any Paper stock beneath the artwork. The artwork multiplies onto it, so ink and shadow print into the sheet. */
+function PaperBackgroundControl() {
+  const layers = useStore((state) => state.layers);
+  const setPaperBackground = useStore((state) => state.setPaperBackground);
+  const current = layers.find((layer) => isPaperLayer(layer))?.source ?? '';
+  return <div className="control-row paper-background-row">
+    <label htmlFor="paper-background">Paper background</label>
+    <select id="paper-background" value={current} onChange={(event) => setPaperBackground(event.target.value || null)}>
+      <option value="">None</option>
+      {GENERATOR_BY_ID.paper.presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+    </select>
+  </div>;
 }
 
 function GeneratorItem({ id, selected, onClick }: { id: GeneratorId; selected: boolean; onClick: () => void }) {
@@ -456,7 +471,7 @@ function CanvasWorkspace({ onRenderingChange, onZoomPercent, fullPreview, onEnte
     const context = canvas.getContext('2d');
     if (!context) return;
     context.clearRect(0, 0, previewWidth, previewHeight);
-    drawDesignLayers(context, previewWidth, previewHeight, width, height, layers, true, canvasRef.current ?? undefined);
+    drawDesignLayers(context, previewWidth, previewHeight, width, height, layers, true, canvasRef.current ?? undefined, previewPaperLookup);
   }, [assetVersion, height, layers, previewVersion, width]);
 
   useEffect(() => {
@@ -567,7 +582,7 @@ function Inspector() {
   const updateLayer = useStore((state) => state.updateLayer);
   const selected = layers.find((layer) => layer.id === activeLayerId);
   const definition = GENERATOR_BY_ID[generatorId];
-  const [collapsed, setCollapsed] = useState<EditorSection[]>(['Texture', 'Geometry', 'Effects']);
+  const [collapsed, setCollapsed] = useState<EditorSection[]>(['Texture', 'Geometry', 'Effects', 'Folds', 'Ageing', 'Advanced']);
   const [showReset, setShowReset] = useState(false);
   const onSetParam = (key: string, value: number | string | boolean, history = true) => history ? setParam(key, value) : setParams({ [key]: value }, false);
 

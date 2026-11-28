@@ -1,4 +1,5 @@
-import { ArtworkRenderer } from '../renderer/renderer';
+import { GENERATOR_BY_ID, mergePreset } from '../generators';
+import { ArtworkRenderer, renderThumbnail } from '../renderer/renderer';
 import type { DesignLayer, GeneratorId, ParameterValues } from '../../types/design';
 
 export interface ExportConfig {
@@ -59,6 +60,27 @@ export async function waitForLayerAssets(layers: DesignLayer[]): Promise<void> {
   }));
 }
 
+/** Texture layers whose source is a Paper preset id (e.g. `paper-ivory`) render that stock as a full-canvas substrate. */
+export const PAPER_SOURCE_PREFIX = 'paper-';
+export const isPaperLayer = (layer: DesignLayer): boolean => layer.kind === 'texture' && !!layer.source?.startsWith(PAPER_SOURCE_PREFIX);
+export type PaperLookup = (layer: DesignLayer, width: number, height: number) => CanvasImageSource | undefined;
+
+const paperPreviewCache = new Map<string, HTMLCanvasElement>();
+/** Synchronous preview renderer for paper layers; cached per stock and size. */
+export const previewPaperLookup: PaperLookup = (layer, width, height) => {
+  const preset = GENERATOR_BY_ID.paper.presets.find((item) => item.id === layer.source);
+  if (!preset) return undefined;
+  const key = `${preset.id}:${width}x${height}`;
+  let canvas = paperPreviewCache.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    renderThumbnail({ generator: 'paper', seed: preset.seed, params: mergePreset(preset), width, height }, canvas);
+    if (paperPreviewCache.size > 8) paperPreviewCache.delete(paperPreviewCache.keys().next().value as string);
+    paperPreviewCache.set(key, canvas);
+  }
+  return canvas;
+};
+
 export function drawDesignLayers(
   context: CanvasRenderingContext2D,
   width: number,
@@ -68,6 +90,7 @@ export function drawDesignLayers(
   layers: DesignLayer[],
   includeText = true,
   artworkCanvas?: HTMLCanvasElement,
+  paperFor?: PaperLookup,
 ): void {
   const scale = Math.min(width / designWidth, height / designHeight);
   for (const layer of layers) {
@@ -80,6 +103,9 @@ export function drawDesignLayers(
     context.scale(layer.scale, layer.scale);
     if (layer.kind === 'artwork' && artworkCanvas) {
       context.drawImage(artworkCanvas, -width / 2, -height / 2, width, height);
+    } else if (isPaperLayer(layer)) {
+      const paper = paperFor?.(layer, width, height);
+      if (paper) context.drawImage(paper, -width / 2, -height / 2, width, height);
     } else if (layer.kind === 'solid') {
       context.fillStyle = layer.color ?? '#000000';
       context.fillRect(-width * 1.5, -height * 1.5, width * 3, height * 3);
@@ -160,7 +186,16 @@ export async function renderExport(config: ExportConfig, onProgress?: (progress:
   await document.fonts?.ready;
   await waitForLayerAssets(config.layers);
   const compositionLayers = config.backgroundOnly ? config.layers.filter((layer) => layer.kind === 'artwork') : config.layers;
-  drawDesignLayers(context, config.width, config.height, config.width, config.height, compositionLayers, true, generatedArtwork);
+  // Paper substrates go through this same tiled export path, then composite beneath the artwork.
+  const papers = new Map<string, ImageBitmap>();
+  for (const layer of compositionLayers.filter((item) => item.visible && isPaperLayer(item))) {
+    const preset = GENERATOR_BY_ID.paper.presets.find((item) => item.id === layer.source);
+    if (!preset) continue;
+    const blob = await renderExport({ generator: 'paper', params: mergePreset(preset), seed: preset.seed, width: config.width, height: config.height, layers: [{ ...layer, kind: 'artwork', blendMode: 'normal', opacity: 1, x: 0.5, y: 0.5, scale: 1, rotation: 0 }], format: 'png', quality: 1, filename: 'paper.png', backgroundOnly: false });
+    papers.set(layer.id, await createImageBitmap(blob));
+  }
+  drawDesignLayers(context, config.width, config.height, config.width, config.height, compositionLayers, true, generatedArtwork, (layer) => papers.get(layer.id));
+  papers.forEach((bitmap) => bitmap.close());
   const mime = config.format === 'jpeg' ? 'image/jpeg' : config.format === 'webp' ? 'image/webp' : 'image/png';
   return toBlob(output, mime, config.quality);
 }

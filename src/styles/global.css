@@ -195,6 +195,7 @@ button, select, input, textarea { -webkit-tap-highlight-color: transparent; }
 .generator-symbol.eclipse span { background: linear-gradient(120deg, transparent 48%, currentColor 49% 53%, transparent 54%); }
 .generator-symbol.horizon span { border-radius: 50% 50% 2px 2px; border-bottom-width: 0; background: linear-gradient(to top, currentColor 0 22%, transparent 22%); opacity: .9; }
 .generator-symbol.leak span { border-radius: 2px; border-width: 0 1px 0 0; box-shadow: -4px 0 6px -2px currentColor, -9px 0 8px -4px rgba(255, 255, 255, .25); }
+.generator-symbol.paper span { border-radius: 2px; background: linear-gradient(135deg, transparent 46%, rgba(255, 255, 255, .35) 50%, transparent 54%); }
 .generator-symbol.solar span, .generator-symbol.solar-v1 span { border-width: 2px; box-shadow: 0 0 0 3px rgba(255, 255, 255, .06), inset 0 0 0 3px rgba(255, 255, 255, .06); }
 .inspector-type { color: #b1b4b6; border-color: #3d3f43; background: #2a2c2f; }
 .inspector-scroll { padding: 2px 13px 14px; }

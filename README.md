@@ -30,6 +30,12 @@ To add a generator, add its defaults, parameter definitions and presets to `src/
 
 Midnight, Lunar and Solar were redesigned. The originals are kept as hidden `midnight-v1`, `lunar-v1` and `solar-v1` generators (`src/core/generators/legacy.ts`, `src/core/shaders/legacy.ts`), with their original parameters and shader path. Designs saved without a `generatorVersion` migrate onto them when loaded, so their artwork does not change. New documents are stamped `generatorVersion: 2`.
 
+## Paper
+
+Paper (`src/core/shaders/paper.ts`) is a blank procedural stock: pigment drift, seeded cellulose fibres, a multi-scale height field lit with restrained diffuse light, clustered pulp density, sparse inclusions, optional folds and ageing. Material space is 1/1500 of the canvas height, so preview, export and any aspect ratio show the same sheet. Any Paper stock can also sit beneath another generator via **Layers → Paper background** (a `texture` layer with a `paper-*` source); ink artwork multiplies into it, light-on-dark artwork uses Screen.
+
+Rendering limitations: fibres are limited to a 3×3 neighbour search, so fibres longer than about one cell are clipped; very large exports are slow on software GL (4K takes tens of seconds under SwiftShader); the strong tooth/relief settings drift towards a rough-cast look; Lunar still uses its own paper, which has not been migrated.
+
 ## Checks
 
 ```sh
