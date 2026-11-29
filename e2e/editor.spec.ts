@@ -30,7 +30,7 @@ test('renders the Midnight artwork and switches generators', async ({ page }) =>
 });
 
 test('updates parameters and randomizes the saved seed', async ({ page }) => {
-  const seed = page.locator('#seed-input');
+  const seed = page.getByRole('textbox', { name: 'Seed', exact: true });
   const before = await seed.inputValue();
   const initialArtwork = await artworkSignature(page);
   await page.getByRole('button', { name: 'Randomise', exact: true }).click();
@@ -44,20 +44,16 @@ test('updates parameters and randomizes the saved seed', async ({ page }) => {
   await seed.fill(randomizedSeed);
   await seed.press('Enter');
   await expect.poll(() => artworkSignature(page)).toBe(randomizedArtwork);
-  const horizon = page.getByRole('slider', { name: 'Ribbon radius' });
-  await horizon.evaluate((element) => {
-    const input = element as HTMLInputElement;
-    input.value = '0.72';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await expect(horizon).toHaveValue('0.72');
+  const radius = page.getByRole('slider', { name: 'Ribbon radius' });
+  await radius.focus();
+  const start = Number(await radius.getAttribute('aria-valuenow'));
+  await radius.press('End');
+  expect(Number(await radius.getAttribute('aria-valuenow'))).toBeGreaterThan(start);
 });
 
 test('opens the variation browser and applies a seeded option', async ({ page }) => {
-  const seed = page.locator('#seed-input');
+  const seed = page.getByRole('textbox', { name: 'Seed', exact: true });
   const before = await seed.inputValue();
-  await page.getByRole('button', { name: 'Presets' }).click();
   await page.getByRole('button', { name: 'Explore variations' }).click();
   await expect(page.getByRole('dialog', { name: 'Choose a variation' })).toBeVisible();
   await page.getByRole('button', { name: /Variation 1/ }).click();
@@ -66,11 +62,11 @@ test('opens the variation browser and applies a seeded option', async ({ page })
 });
 
 test('adds an editable text layer and exports a design file', async ({ page }) => {
-  await page.getByRole('button', { name: 'Layers' }).click();
+  await page.getByRole('tab', { name: 'Layers' }).click();
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Text content' })).toHaveValue('New text');
   await page.getByRole('button', { name: 'Export' }).click();
-  await page.getByRole('button', { name: 'Design JSON' }).click();
+  await page.getByRole('radio', { name: 'Design' }).click();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export file' }).click();
   await expect((await download).suggestedFilename()).toMatch(/\.json$/);
@@ -81,16 +77,17 @@ test('restores designs after a page refresh', async ({ page }) => {
   await page.getByRole('button', { name: 'Save design', exact: true }).click();
   await expect(page.getByText('Design saved to this device')).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
-  await page.getByRole('button', { name: 'Saved' }).click();
+  await expect(page.getByRole('tab', { name: 'Library' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Library' }).click();
   await expect(page.locator('.saved-meta', { hasText: 'Refresh study' })).toBeVisible();
 });
 
 test('exports a correctly sized PNG', async ({ page }) => {
   await page.getByRole('button', { name: 'Export' }).click();
-  const dimensions = page.locator('.export-size-row input[type="number"]');
-  await dimensions.nth(0).fill('640');
-  await dimensions.nth(1).fill('360');
+  await page.getByRole('textbox', { name: 'Width' }).fill('640');
+  await page.getByRole('textbox', { name: 'Width' }).press('Enter');
+  await page.getByRole('textbox', { name: 'Height' }).fill('360');
+  await page.getByRole('textbox', { name: 'Height' }).press('Enter');
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export file' }).click();
   const download = await downloadPromise;
@@ -119,14 +116,39 @@ test('enables Print Finish, changes stock and method, and removes it again', asy
   test.setTimeout(120_000);
   // a small canvas keeps the software-GL print preview quick in CI
   await page.evaluate(async () => { const { useEditorStore } = await import('/src/store/editorStore.ts'); useEditorStore.getState().setCanvasSize(480, 480, true); });
-  await page.getByRole('button', { name: 'Enable Print Finish' }).click();
-  await expect(page.getByLabel('Print method')).toBeVisible();
+  await page.getByRole('button', { name: 'Print finish', exact: true }).click();
+  await page.getByRole('switch', { name: 'Print finish' }).click();
+  await expect(page.getByRole('button', { name: 'Ink', exact: true })).toBeVisible();
   await expect(page.locator('.renderer-error')).toHaveCount(0);
-  await page.getByLabel('Paper stock').selectOption('paper-folded');
-  await page.getByLabel('Print method').selectOption('Risograph');
-  await page.getByRole('checkbox', { name: 'Scan treatment' }).check();
+  await page.getByRole('complementary', { name: 'Inspector' }).getByRole('button', { name: 'Paper', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Paper stock' }).click();
+  await page.getByRole('option', { name: 'Folded' }).click();
+  await page.getByRole('button', { name: 'Ink', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Method' }).click();
+  await page.getByRole('option', { name: 'Risograph' }).click();
   await expect(page.locator('.renderer-error')).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Enable Print Finish' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Print finish' })).not.toBeChecked();
   await expect(page.locator('.renderer-error')).toHaveCount(0);
+});
+
+test('customises a paper background beyond its preset', async ({ page }) => {
+  await page.getByRole('button', { name: 'Paper background', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Stock' }).click();
+  await page.getByRole('option', { name: 'Cotton' }).click();
+  await page.getByRole('button', { name: 'Edit every paper setting' }).click();
+  await expect(page.getByRole('button', { name: 'Reset to stock' })).toBeDisabled();
+  const tooth = page.getByRole('slider', { name: 'Paper tooth' });
+  await page.getByRole('button', { name: 'Material', exact: true }).click().catch(() => undefined);
+  await tooth.focus();
+  await tooth.press('End');
+  await expect(page.getByRole('button', { name: 'Reset to stock' })).toBeEnabled();
+  await expect(page.locator('.renderer-error')).toHaveCount(0);
+});
+
+test('saves the current settings as a reusable preset', async ({ page }) => {
+  await page.getByRole('button', { name: 'Save current settings as a preset' }).click();
+  await page.getByPlaceholder('Name this preset').fill('My look');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'My look', exact: true })).toBeVisible();
 });
