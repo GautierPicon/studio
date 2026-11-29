@@ -2,11 +2,12 @@ import { create } from 'zustand';
 import { isPaperLayer } from '../core/export/exportArtwork';
 import { createDefaultParams, GENERATOR_BY_ID, mergePreset } from '../core/generators';
 import type { PrintFinish } from '../core/print/printFinish';
+import { createLayer } from '../core/layers/layers';
 import { createRng, randomSeed, stableSeed } from '../core/random/prng';
 import type { EditorSection, GeneratorId, ParameterValues, PresetDefinition, DesignLayer } from '../types/design';
 
 export type RandomizeScope = 'all' | EditorSection;
-export type SidebarPanel = 'generators' | 'presets' | 'layers' | 'saved';
+export type SidebarPanel = 'create' | 'layers' | 'library';
 
 interface Snapshot {
   generator: GeneratorId;
@@ -24,8 +25,6 @@ interface EditorState extends Snapshot {
   sidebarPanel: SidebarPanel;
   selectedLayerId: string;
   locks: string[];
-  zoom: number;
-  savedDesignIds: string[];
   past: Snapshot[];
   future: Snapshot[];
   setGenerator: (id: GeneratorId) => void;
@@ -37,11 +36,9 @@ interface EditorState extends Snapshot {
   setSeed: (seed: number) => void;
   setCanvasSize: (width: number, height: number, scaleLayers?: boolean) => void;
   setSidebarPanel: (panel: SidebarPanel) => void;
-  setZoom: (zoom: number) => void;
   addLayer: (kind: DesignLayer['kind'], source?: string) => void;
   setPaperBackground: (presetId: string | null) => void;
   setPrintFinish: (next: PrintFinish | null, history?: boolean) => void;
-  addTemplate: (template: 'release' | 'milestone' | 'sneak-peek') => void;
   updateLayer: (id: string, values: Partial<DesignLayer>, history?: boolean) => void;
   beginEdit: () => void;
   selectLayer: (id: string) => void;
@@ -53,7 +50,6 @@ interface EditorState extends Snapshot {
   redo: () => void;
   loadSnapshot: (snapshot: Snapshot, designName?: string) => void;
   setDesignName: (name: string) => void;
-  setSavedDesignIds: (ids: string[]) => void;
 }
 
 function cloneSnapshot(state: Snapshot): Snapshot {
@@ -93,11 +89,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
   return {
     ...initial,
     designName: 'Untitled study',
-    sidebarPanel: 'generators',
+    sidebarPanel: 'create',
     selectedLayerId: initialLayer.id,
     locks: [],
-    zoom: 1,
-    savedDesignIds: [],
     past: [],
     future: [],
     setGenerator: (generator) => {
@@ -155,16 +149,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       commit({ width: nextWidth, height: nextHeight, layers });
     },
     setSidebarPanel: (sidebarPanel) => set({ sidebarPanel }),
-    setZoom: (zoom) => set({ zoom: Math.max(0.2, Math.min(4, zoom)) }),
     addLayer: (kind, source) => {
-      const layer: DesignLayer = {
-        id: id(), name: kind === 'text' ? 'New text' : kind === 'solid' ? 'Solid colour' : kind === 'shape' ? 'Circle' : kind === 'texture' ? 'Texture' : kind === 'logo' ? 'Logo' : kind === 'image' ? 'Image' : 'Artwork',
-        kind, visible: true, locked: false, opacity: 1, blendMode: 'normal', x: 0.5, y: 0.5, scale: 1, rotation: 0,
-        ...(kind === 'text' ? { content: 'New text', color: '#f5f3ed', fontFamily: 'Manrope, sans-serif', fontSize: 132, fontWeight: 500, letterSpacing: 0, align: 'center' as CanvasTextAlign } : {}),
-        ...(kind === 'solid' ? { color: '#0b1423' } : {}),
-        ...(kind === 'shape' ? { color: '#ebe8df' } : {}),
-        ...(source ? { source } : {}),
-      };
+      const layer = createLayer(id(), kind, source);
       commit({ layers: [...get().layers, layer] });
       set({ selectedLayerId: layer.id, sidebarPanel: 'layers' });
     },
@@ -190,28 +176,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const luminance = (0.2126 * (value >> 16 & 255) + 0.7152 * (value >> 8 & 255) + 0.0722 * (value & 255)) / 255;
       const blendMode = luminance < 0.35 ? 'screen' as const : 'multiply' as const;
       commit({ layers: [paper, ...rest.map((layer) => layer.kind === 'artwork' ? { ...layer, blendMode } : layer)] });
-    },
-    addTemplate: (template) => {
-      const textLayer = (name: string, content: string, x: number, y: number, fontSize: number, fontWeight: number, color = '#f5f2eb', letterSpacing = 0): DesignLayer => ({
-        id: id(), name, kind: 'text', visible: true, locked: false, opacity: 1, blendMode: 'normal', x, y, scale: 1, rotation: 0,
-        content, color, fontFamily: template === 'sneak-peek' && name === 'Feature title' ? 'DM Mono, monospace' : 'Manrope, sans-serif', fontSize, fontWeight, letterSpacing, align: 'center',
-      });
-      const layers = template === 'release' ? [
-        textLayer('Brand', 'Elaris Browser', 0.5, 0.28, 40, 500, '#e2d9c8', 1),
-        textLayer('Version', 'v0.1.0-alpha.1', 0.5, 0.49, 130, 600, '#f2eee5', -2),
-        textLayer('Release status', 'Private Alpha', 0.5, 0.66, 25, 500, '#d6b076', 2),
-        textLayer('Website', 'elarisbrowser.com', 0.5, 0.84, 17, 400, '#b8c0c5', 0.4),
-      ] : template === 'milestone' ? [
-        textLayer('Brand', 'ELARIS BROWSER', 0.5, 0.3, 22, 600, '#d5c7ad', 3),
-        textLayer('Milestone', 'Coming Soon', 0.5, 0.51, 104, 500, '#f1eee7', -1),
-        textLayer('Website', 'elarisbrowser.com', 0.5, 0.72, 17, 400, '#c7b690', 0.5),
-      ] : [
-        textLayer('Feature title', 'Feature name', 0.5, 0.43, 86, 500, '#f5f2eb', -1),
-        textLayer('Feature subtitle', 'A first look at what’s next.', 0.5, 0.56, 28, 400, '#d6b076', 0),
-        textLayer('Release identifier', 'ELARIS BROWSER  /  PRIVATE ALPHA', 0.5, 0.81, 15, 400, '#b9c0c2', 1.2),
-      ];
-      commit({ layers: [...get().layers, ...layers] });
-      set({ selectedLayerId: layers[1]?.id ?? layers[0]?.id ?? '', sidebarPanel: 'layers' });
     },
     updateLayer: (layerId, values, history = true) => {
       const layers = get().layers.map((layer) => layer.id === layerId ? { ...layer, ...values } : layer);
@@ -256,6 +220,5 @@ export const useEditorStore = create<EditorState>((set, get) => {
     }),
     loadSnapshot: (snapshot, designName = 'Untitled study') => set({ ...cloneSnapshot(snapshot), designName, past: [], future: [], selectedLayerId: snapshot.layers[snapshot.layers.length - 1]?.id ?? '' }),
     setDesignName: (designName) => set({ designName }),
-    setSavedDesignIds: (savedDesignIds) => set({ savedDesignIds }),
   };
 });
