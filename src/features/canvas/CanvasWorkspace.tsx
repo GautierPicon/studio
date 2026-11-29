@@ -501,9 +501,11 @@ export function CanvasWorkspace() {
   });
   const exitFullPreview = () => setView({ fullPreview: false });
 
-  return <div ref={viewRef} className={`viewport ${fullPreview || lingering ? 'previewing' : ''} `} onPointerDown={stageDown} onPointerMove={stageMove} onPointerUp={stageUp} onPointerCancel={stageUp}>
+  // Stays true through the very first render of a close (wasPreviewing is cleared later), so the shrink is animated rather than snapped.
+  const lifted = fullPreview || lingering || wasPreviewing.current;
+  return <div ref={viewRef} className={`viewport ${lifted ? 'previewing' : ''}`} onPointerDown={stageDown} onPointerMove={stageMove} onPointerUp={stageUp} onPointerCancel={stageUp}>
     <div className={`scrim ${fullPreview ? 'on' : ''}`} onClick={() => setView({ fullPreview: false })} />
-    {!rendererError && <div ref={wrapRef} className={`artboard-wrap ${fullPreview || lingering ? 'lifted' : ''}`} style={{ width: display.width, height: display.height, transform: fullPreview ? `translate(${lift.x}px, ${lift.y}px) scale(${lift.scale})` : `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
+    {!rendererError && <div ref={wrapRef} className={`artboard-wrap ${lifted ? 'lifted' : ''}`} style={{ width: display.width, height: display.height, transform: fullPreview ? `translate(${lift.x}px, ${lift.y}px) scale(${lift.scale})` : `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
       <div className="artboard" style={{ '--zoom': zoom } as React.CSSProperties}>
         <canvas ref={canvasRef} className="artwork-canvas" aria-label={`${GENERATOR_BY_ID[generator].name} artwork preview`} />
         <canvas ref={overlayRef} className="artwork-overlay" />
