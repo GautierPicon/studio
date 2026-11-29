@@ -5,6 +5,7 @@ import { PRINT_GLSL } from './print';
 import { LUNAR_GLSL } from './lunar';
 import { MIDNIGHT_GLSL } from './midnight';
 import { SOLAR_GLSL } from './solar';
+import { STUDIES_GLSL } from './studies';
 import { ECLIPSE_GLSL } from './eclipse';
 
 export const VERTEX_SHADER = `#version 300 es
@@ -223,6 +224,7 @@ ${ECLIPSE_GLSL}
 ${ANALOGUE_GLSL}
 ${MIDNIGHT_GLSL}
 ${SOLAR_GLSL}
+${STUDIES_GLSL}
 ${ANALOGUE_COMPOSITOR_GLSL}
 ${LUNAR_GLSL}
 ${LEGACY_GLSL}

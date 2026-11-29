@@ -1,6 +1,6 @@
 import type { PrintFinish } from '../core/print/printFinish';
 
-export type GeneratorId = 'midnight' | 'lunar' | 'eclipse' | 'solar' | 'horizon' | 'leak' | 'midnight-v1' | 'lunar-v1' | 'solar-v1' | 'paper';
+export type GeneratorId = 'midnight' | 'lunar' | 'eclipse' | 'solar' | 'horizon' | 'leak' | 'midnight-v1' | 'lunar-v1' | 'solar-v1' | 'paper' | 'aurora' | 'contour' | 'mesh';
 export type EditorSection = 'Composition' | 'Colours' | 'Lighting' | 'Texture' | 'Geometry' | 'Effects' | 'Material' | 'Folds' | 'Ageing' | 'Advanced';
 export type ParameterKind = 'slider' | 'number' | 'color' | 'toggle' | 'select';
 export type ParamValue = number | string | boolean;

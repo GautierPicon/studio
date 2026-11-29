@@ -139,6 +139,15 @@ export const FINISH_PRESETS: FinishPreset[] = [
   { id: 'archive-print', name: 'Archive Print', values: { stock: 'paper-archive', method: 'Offset', halftone: 0.25, variation: 0.22, imperfections: 0.06, wear: 0.12, scanEnabled: true, scanGrain: 0.3, scanCast: 0.2, scanEdge: 0.35 } },
   { id: 'independent-magazine', name: 'Independent Magazine', values: { stock: 'paper-newsprint', method: 'Newsprint', registration: 0.5 } },
   { id: 'riso-edition', name: 'Riso Edition', values: { stock: 'paper-ivory', method: 'Risograph', textureVisibility: 1 } },
+  { id: 'riso-duotone', name: 'Riso Duotone', values: { stock: 'paper-newsprint', method: 'Risograph', limitedPalette: 0.85, inkA: '#1f4bd8', inkB: '#ff4d8d', registration: 2.2, variation: 0.7, dropout: 0.14, textureVisibility: 1.1 } },
+  { id: 'riso-sunset', name: 'Riso Sunset', values: { stock: 'paper-ivory', method: 'Risograph', limitedPalette: 0.9, inkA: '#ff5a36', inkB: '#ffc21a', registration: 1.4, variation: 0.5, blackDensity: 0.5 } },
+  { id: 'screen-poster', name: 'Screen Poster', values: { stock: 'paper-cotton', method: 'Screen Print', limitedPalette: 0.4, contrast: 1.12, saturation: 1.12, registration: 0.9, wear: 0.08, imperfections: 0.06 } },
+  { id: 'halftone-offset', name: 'Halftone Offset', values: { stock: 'paper-editorial', method: 'Offset', halftone: 0.7, variation: 0.1, registration: 0.35, contrast: 1.06, saturation: 1.05 } },
+  { id: 'newsprint-halftone', name: 'Newsprint Halftone', values: { stock: 'paper-newsprint', method: 'Newsprint', halftone: 0.55, absorption: 1, saturation: 0.82, registration: 0.7, wear: 0.1, imperfections: 0.1 } },
+  { id: 'photocopy', name: 'Photocopy', values: { stock: 'paper-newsprint', method: 'Newsprint', saturation: 0, contrast: 1.35, limitedPalette: 0, stipple: 0.55, dropout: 0.12, variation: 0.6, scanEnabled: true, scanGrain: 0.5, scanStreak: 0.5, scanEdge: 0.5, scanSoftness: 0.15 } },
+  { id: 'faded-archive', name: 'Faded Archive', values: { stock: 'paper-archive', method: 'Offset', saturation: 0.78, contrast: 0.94, wear: 0.4, imperfections: 0.25, halftone: 0.2, scanEnabled: true, scanCast: 0.4, scanEdge: 0.45, scanGrain: 0.35 } },
+  { id: 'crumpled-proof', name: 'Crumpled Proof', values: { stock: 'paper-crumpled', method: 'Fine Art', wear: 0.3, imperfections: 0.15, distort: 0.8, foldVisibility: 1.2, wrinkle: 1.3, scanEnabled: true, scanGrain: 0.2, scanSoftness: 0.12 } },
+  { id: 'midnight-press', name: 'Midnight Press', values: { stock: 'paper-carbon', method: 'Screen Print', underbase: 0.6, inkDensity: 1.1, blackDensity: 0.6, registration: 0.5, variation: 0.3, relief: 0.9 } },
 ];
 
 export function finishFromPreset(preset: FinishPreset, base?: Partial<PrintFinish>): PrintFinish {

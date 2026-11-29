@@ -355,6 +355,9 @@ export const ANALOGUE_COMPOSITOR_GLSL = `
 vec3 analogueEvaluate(vec2 q, vec2 uv, float aspect) {
   if (uGenerator == 0) return midnightScene(q, uv, aspect);
   if (uGenerator == 3) return solarScene(q, uv, aspect);
+  if (uGenerator == 8) return auroraScene(q, uv, aspect);
+  if (uGenerator == 9) return contourScene(q, uv, aspect);
+  if (uGenerator == 10) return meshScene(q, uv, aspect);
   return uGenerator == 4 ? horizonScene(q, uv, aspect, 0.0) : leakScene(q, uv, aspect);
 }
 

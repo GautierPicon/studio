@@ -6,7 +6,7 @@ const slider = (id: string, label: string, section: Section, min: number, max: n
 const colour = (id: string, label: string): ParameterDefinition => ({ id, label, section: 'Colours', kind: 'color' });
 
 /** The shared gradient-editor fields every generator must carry so saved designs stay valid. */
-const GRADIENT_DEFAULTS: ParameterValues = {
+export const GRADIENT_DEFAULTS: ParameterValues = {
   gradientType: 'linear', gradientRotation: 90, stop0: 0, stop1: 0.33, stop2: 0.67, stop3: 1, stopCount: 4,
   stopOpacity0: 1, stopOpacity1: 1, stopOpacity2: 1, stopOpacity3: 1,
 };
