@@ -20,7 +20,12 @@ WebGL 2 is required for artwork previews and exports. Designs and imported image
 - `src/core/export/` composites layers with Canvas 2D and renders large artwork in consistent-coordinate tiles.
 - `src/store/editorStore.ts` contains editor state, undo history and deterministic parameter randomisation.
 - `src/features/persistence/` validates versioned designs and stores them in IndexedDB.
-- `src/app/` and `src/styles/` contain the editor UI and its shared visual tokens.
+- `src/app/` is the thin shell (`App.tsx`) plus the `hooks/` for autosave and keyboard shortcuts.
+- `src/features/` holds the UI by area: `topbar/`, `library/` (generators, presets, layers, saved designs), `canvas/` (viewport, floating toolbar, view state), `inspector/` (generator, layer, paper and Print Finish controls) and `dialogs/`.
+- `src/ui/` is the small design system: Radix UI primitives (dialog, popover, select, slider, switch, tabs, menus, tooltips) and `react-colorful`, wrapped as fields (`SliderField`, `ColorField`, `SelectField`, `Section`…).
+- `src/styles/` is split into `tokens.css` (every colour, size and radius), `base.css`, `ui.css` and `layout.css`. Restyle the app by editing tokens.
+
+Nothing is reachable only through a preset. Presets, Paper stocks and Print finishes only fill in controls; every value they set is editable (a paper layer stores its overrides on the layer, Print Finish stores them in `stockParams`). Your own presets are saved locally from the Presets “+” button.
 
 `node scripts/verify-tiling.mjs` renders 4K both in one pass and through the tiled exporter and diffs them pixel by pixel. `node scripts/render-analogue.mjs <generator> [--wide]` exports review sheets, detail crops and a 3840 × 2160 render.
 
@@ -38,7 +43,7 @@ Rendering limitations: fibres are limited to a 3×3 neighbour search, so fibres 
 
 ## Print Finish
 
-Print Finish (`src/core/print/printFinish.ts`, `src/core/shaders/print.ts`, `src/app/PrintFinishPanel.tsx`) makes a composition look physically printed on a Paper stock, folded, handled and scanned. It is a non-destructive, versioned (`printFinish.version = 1`) setting stored on the design; designs without it render exactly as before, and existing Multiply/Screen paper layers are not migrated.
+Print Finish (`src/core/print/printFinish.ts`, `src/core/shaders/print.ts`, `src/features/inspector/PrintFinishPanel.tsx`) makes a composition look physically printed on a Paper stock, folded, handled and scanned. It is a non-destructive, versioned (`printFinish.version = 1`) setting stored on the design; designs without it render exactly as before, and existing Multiply/Screen paper layers are not migrated.
 
 **Pipeline.** There is one extra framebuffer-free pass inside the existing WebGL 2 program (no recompilation when parameters change):
 
