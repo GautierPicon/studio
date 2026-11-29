@@ -2,16 +2,17 @@ import { animateLayers } from '../animation/layerMotion';
 import { animatedParams, frameCount, grainShiftForFrame, motionUniforms, phaseOfFrame, type AnimationSettings } from '../animation/motion';
 import { renderComposite, ExportSession, type ExportConfig } from './exportArtwork';
 import { buildPalette, GifEncoder } from './gif';
+import { encodeMp4 } from './mp4';
 import { encodeWebM } from './webm';
 
 /** Frames sampled to choose the GIF's shared palette. */
 const PALETTE_PROBES = 8;
 /** Pixels kept from each probe frame; plenty to find the dominant colours. */
 const PALETTE_STRIDE = 7;
-/** Target video bits per pixel per frame; low because these pictures are smooth and grainy. */
-const VIDEO_BITS_PER_PIXEL = 0.18;
+/** Target video bits per pixel per frame; low because these pictures are smooth. H.264 needs a little more than VP9 for the same quality. */
+const VIDEO_BITS_PER_PIXEL = { webm: 0.18, mp4: 0.25 } as const;
 
-export type AnimatedFormat = 'gif' | 'webm';
+export type AnimatedFormat = 'gif' | 'webm' | 'mp4';
 export type AnimationConfig = Omit<ExportConfig, 'format' | 'quality' | 'frame'>;
 
 const throwIfAborted = (signal?: AbortSignal) => { if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError'); };
@@ -35,10 +36,11 @@ export async function renderAnimation(config: AnimationConfig, settings: Animati
   const frames = frameCount(settings);
   const session = new ExportSession();
   try {
-    if (format === 'webm') {
-      return await encodeWebM({
+    if (format === 'webm' || format === 'mp4') {
+      const encode = format === 'webm' ? encodeWebM : encodeMp4;
+      return await encode({
         width: config.width, height: config.height, fps: settings.fps, frames, signal, onProgress,
-        bitrate: Math.round(config.width * config.height * settings.fps * VIDEO_BITS_PER_PIXEL),
+        bitrate: Math.round(config.width * config.height * settings.fps * VIDEO_BITS_PER_PIXEL[format]),
         frame: (index) => renderLoopFrame(config, settings, index, session),
       });
     }

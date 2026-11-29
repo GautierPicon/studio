@@ -1,9 +1,12 @@
 /** WebM (VP9) video: frames are encoded with WebCodecs and written into a minimal Matroska container. */
 
-const CODEC = 'vp09.00.10.08';
-/** A new cluster (and keyframe) this often, in seconds. */
-const KEYFRAME_SECONDS = 2;
+import { encodeChunks, evenSize, firstSupported, type EncodedChunk, type FrameSource } from './videoEncoder';
 
+export type { EncodedChunk };
+
+const CODEC = 'vp09.00.10.08';
+
+/** Whether this browser can encode VP9 at all; the exact size is checked when exporting. */
 export const webmSupported = (): boolean => typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined';
 
 // ---------- EBML ----------
@@ -35,8 +38,6 @@ const uint = (id: number, value: number): Uint8Array => {
 const float64 = (id: number, value: number): Uint8Array => { const view = new DataView(new ArrayBuffer(8)); view.setFloat64(0, value); return element(id, new Uint8Array(view.buffer)); };
 const text = (id: number, value: string): Uint8Array => element(id, new TextEncoder().encode(value));
 
-export interface EncodedChunk { data: Uint8Array; timeMs: number; key: boolean }
-
 /** Wraps encoded VP9 chunks in a WebM file. */
 export function muxWebM(chunks: EncodedChunk[], width: number, height: number, durationMs: number): Blob {
   const header = group(0x1a45dfa3, uint(0x4286, 1), uint(0x42f7, 1), uint(0x42f2, 4), uint(0x42f3, 8), text(0x4282, 'webm'), uint(0x4287, 4), uint(0x4285, 2));
@@ -62,49 +63,13 @@ export function muxWebM(chunks: EncodedChunk[], width: number, height: number, d
   return new Blob([header, group(0x18538067, info, tracks, ...clusters)] as BlobPart[], { type: 'video/webm' });
 }
 
-export interface VideoOptions {
-  width: number;
-  height: number;
-  fps: number;
-  frames: number;
-  bitrate: number;
-  /** Supplies frame `index` as a canvas of the given size. */
-  frame: (index: number) => Promise<HTMLCanvasElement>;
-  onProgress?: (progress: number) => void;
-  signal?: AbortSignal;
-}
+export interface VideoOptions extends FrameSource { bitrate: number }
 
 export async function encodeWebM(options: VideoOptions): Promise<Blob> {
-  // VP9 wants even dimensions
-  const width = options.width - (options.width % 2);
-  const height = options.height - (options.height % 2);
-  const config: VideoEncoderConfig = { codec: CODEC, width, height, bitrate: options.bitrate, framerate: options.fps, latencyMode: 'quality' };
-  const support = await VideoEncoder.isConfigSupported(config);
-  if (!support.supported) throw new Error('This browser cannot encode VP9 video at this size. Try a smaller size or GIF.');
-  const chunks: EncodedChunk[] = [];
-  let failure: Error | undefined;
-  const encoder = new VideoEncoder({
-    output: (chunk) => { const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); chunks.push({ data, timeMs: chunk.timestamp / 1000, key: chunk.type === 'key' }); },
-    error: (error) => { failure = error; },
-  });
-  encoder.configure(config);
-  const keyEvery = Math.max(1, Math.round(options.fps * KEYFRAME_SECONDS));
-  try {
-    for (let i = 0; i < options.frames; i++) {
-      if (options.signal?.aborted) throw new DOMException('Export cancelled', 'AbortError');
-      if (failure) throw failure;
-      const canvas = await options.frame(i);
-      const frame = new VideoFrame(canvas, { timestamp: Math.round((i * 1_000_000) / options.fps), duration: Math.round(1_000_000 / options.fps) });
-      encoder.encode(frame, { keyFrame: i % keyEvery === 0 });
-      frame.close();
-      // don't let the encoder queue run far ahead of rendering
-      while (encoder.encodeQueueSize > 8) await new Promise((resolve) => setTimeout(resolve, 4));
-      options.onProgress?.((i + 1) / options.frames);
-    }
-    await encoder.flush();
-    if (failure) throw failure;
-  } finally {
-    if (encoder.state !== 'closed') encoder.close();
-  }
+  const width = evenSize(options.width);
+  const height = evenSize(options.height);
+  const config = await firstSupported([{ codec: CODEC, width, height, bitrate: options.bitrate, framerate: options.fps, latencyMode: 'quality' }]);
+  if (!config) throw new Error('This browser cannot encode VP9 video at this size. Try a smaller size or GIF.');
+  const { chunks } = await encodeChunks(config, { ...options, width, height });
   return muxWebM(chunks, width, height, (options.frames * 1000) / options.fps);
 }
