@@ -17,6 +17,7 @@ const defaults: ParameterValues = {
   orbitCount: 0, orbitSpacing: 0.12, orbitWidth: 0.0016,
   halftone: 0.85, coronaReach: 0.62, coronaFalloff: 3.4, bleed: 0.35,
   fibre: 0.5, grain: 0.5, contrast: 1, exposure: 0,
+  lighting: true,
 };
 
 const presets: Array<[string, number, Partial<ParameterValues>]> = [
@@ -32,6 +33,7 @@ export const lunarGenerator: GeneratorDefinition = {
     { id: 'compositionMode', label: 'Composition', section: 'Composition', kind: 'select', options: LUNAR_MODES },
     colour('background', 'Paper'), colour('color1', 'Charcoal ink'), colour('color2', 'Ash tone'), colour('color3', 'Spot ink'), { id: 'spotInk', label: 'Spot ink (optional)', section: 'Colours', kind: 'toggle' },
     slider('bodyX', 'Horizontal position', 'Composition', -0.2, 1.2), slider('bodyY', 'Vertical position', 'Composition', -0.2, 1.4), slider('bodySize', 'Moon scale', 'Composition', 0.2, 2),
+    { id: 'lighting', label: 'Lighting', section: 'Lighting', kind: 'toggle' },
     slider('rotation', 'Light direction', 'Lighting', -180, 180, 1, '°'), slider('overlap', 'Phase / cover', 'Lighting', 0, 1), slider('rings', 'Surface mottling', 'Lighting', 0, 1),
     slider('orbitCount', 'Orbit arcs', 'Geometry', 0, 2, 1), slider('orbitSpacing', 'Orbit distance', 'Geometry', 0, 0.5), slider('orbitWidth', 'Orbit weight', 'Geometry', 0.0006, 0.005),
     slider('halftone', 'Corona stipple', 'Lighting', 0, 1), slider('coronaReach', 'Corona reach', 'Lighting', 0.2, 2.5), slider('coronaFalloff', 'Corona falloff', 'Lighting', 0.8, 5), slider('bleed', 'Ink bleed', 'Texture', 0, 1.5),

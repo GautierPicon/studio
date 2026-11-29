@@ -75,3 +75,21 @@ describe('motion presets', () => {
     expect(new Set(MOTION_PRESETS.map((preset) => JSON.stringify(preset.values))).size).toBe(MOTION_PRESETS.length);
   });
 });
+
+describe('Lunar lighting switch', () => {
+  it('is a toggle that defaults on, and designs saved without it still load with lighting on', async () => {
+    const { GENERATOR_BY_ID } = await import('../core/generators');
+    const toggle = GENERATOR_BY_ID.lunar.parameters.find((item) => item.id === 'lighting');
+    expect(toggle).toMatchObject({ kind: 'toggle', section: 'Lighting' });
+    expect(GENERATOR_BY_ID.lunar.defaults.lighting).toBe(true);
+    const { lighting, ...older } = GENERATOR_BY_ID.lunar.defaults;
+    expect(lighting).toBe(true);
+    const doc = createDocument({ name: 'old', generator: 'lunar', seed: 1, params: older, width: 1000, height: 1000, layers: [createLayer('art', 'artwork')] });
+    const result = validateDesign(JSON.parse(JSON.stringify(doc)));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.document.params.lighting).toBe(true);
+    const off = createDocument({ name: 'off', generator: 'lunar', seed: 1, params: { ...older, lighting: false }, width: 1000, height: 1000, layers: [createLayer('art', 'artwork')] });
+    const reloaded = validateDesign(JSON.parse(JSON.stringify(off)));
+    expect(reloaded.ok && reloaded.document.params.lighting).toBe(false);
+  });
+});

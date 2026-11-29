@@ -11,6 +11,7 @@ uniform float u_bleed;
 uniform float u_spotInk;
 uniform float u_coronaReach;
 uniform float u_coronaFalloff;
+uniform float u_lighting;
 
 // Print a density field (0..1) as physical ink dots: each grid cell holds one dot with a jittered
 // centre and its own size, antialiased, so no cell edges ever show. Presence follows the density with
@@ -53,16 +54,17 @@ float lunarDisc(vec2 p, vec2 centre, float radius, float roughness, float stream
 }
 
 // Ink density of one lit moon: stippled tone from shaded side to lit side, with soft maria.
-float lunarMoonDensity(vec2 p, vec2 centre, float radius, vec2 light, float terminator, float surface, float stream) {
+float lunarMoonDensity(vec2 p, vec2 centre, float radius, vec2 light, float terminator, float surface, float stream, float lighting) {
   vec2 local = (p - centre) / radius;
   float r = length(local);
   float nz = sqrt(max(1.0 - r * r, 0.0));
   vec3 n = vec3(local, nz);
   float lam = dot(n, normalize(vec3(light * 0.95, 0.42)));
-  float tone = 1.0 - smoothstep(-0.25 - terminator * 0.3, 0.75, lam);
+  // unlit: an even tone, so the disc reads as a flat printed shape with only its surface texture
+  float tone = mix(0.95, 1.0 - smoothstep(-0.25 - terminator * 0.3, 0.75, lam), lighting);
   float mare = smoothstep(0.38, 0.7, anFbm(local * 2.1 + stream, vec2(1.0), stream)) * 0.22;
   float mottle = (anFbm(local * 7.5 + stream * 2.0, vec2(1.0), stream + 2.0) - 0.5) * 0.3;
-  float limb = smoothstep(0.78, 1.0, r) * 0.12;
+  float limb = smoothstep(0.78, 1.0, r) * 0.12 * lighting;
   return clamp(tone * 0.9 + (mare + mottle) * surface * (0.35 + 0.65 * (1.0 - tone * 0.5)) + limb, 0.0, 1.0);
 }
 
@@ -79,6 +81,8 @@ vec4 lunarMain(vec2 uv, vec2 q, float aspect) {
   float phi = radians(u_rotation);
   vec2 light = vec2(cos(phi), sin(phi));
   float rough = u_roughness;
+  // lighting off flattens the moon: no sphere shading, phase, rim light or corona
+  float lighting = step(0.5, u_lighting);
 
   float ink = 0.0;
   float spot = 0.0;
@@ -91,11 +95,11 @@ vec4 lunarMain(vec2 uv, vec2 q, float aspect) {
   float streamers = anFbm(vec2(cos(angle), sin(angle)) * 1.7 + 3.0, vec2(1.0), 341.0);
   float dist = max(length(q - centre) - radius, 0.0);
   float reach = radius * u_coronaReach * (0.7 + 0.6 * streamers);
-  float corona = lunarCorona(dist, reach, u_coronaFalloff) * (0.6 + 0.6 * smoothstep(0.2, 0.9, streamers));
-  float spotCorona = lunarCorona(dist, reach * 0.45, u_coronaFalloff + 0.8);
+  float corona = lunarCorona(dist, reach, u_coronaFalloff) * (0.6 + 0.6 * smoothstep(0.2, 0.9, streamers)) * lighting;
+  float spotCorona = lunarCorona(dist, reach * 0.45, u_coronaFalloff + 0.8) * lighting;
 
   if (mode < 0.5) {
-    float d = lunarMoonDensity(q, centre, radius, light, u_overlap, u_rings, 311.0);
+    float d = lunarMoonDensity(q, centre, radius, light, u_overlap, u_rings, 311.0, lighting);
     ink = d * inside * u_inkCoverage;
     solid = inside * smoothstep(0.96, 0.995, d);
     float shadedSide = 0.35 + 0.65 * smoothstep(-0.4, 0.8, dot(toward, -light));
@@ -106,18 +110,18 @@ vec4 lunarMain(vec2 uv, vec2 q, float aspect) {
     vec2 cover = centre + light * radius * shift * 1.4;
     float coverD = length(q - cover) - radius * mix(0.98, 1.06, u_overlap);
     float coverN = (anFbm(q * 18.0, vec2(1.0), 321.0) - 0.5) * 0.01 * rough;
-    float lit = inside * (1.0 - smoothstep(-radius * 0.06, radius * 0.06, -(coverD + coverN)));
+    float lit = inside * (1.0 - smoothstep(-radius * 0.06, radius * 0.06, -(coverD + coverN))) * lighting;
     float shaded = inside * (1.0 - lit);
     float mottle = (anFbm((q - centre) * 8.0, vec2(1.0), 323.0) - 0.5) * 0.3 * u_rings;
     float terminatorBand = smoothstep(radius * 0.38, -radius * 0.02, coverD);
-    float body = (shaded * (0.55 + 0.4 * terminatorBand) + lit * (0.04 + mottle * 0.6)) * u_inkCoverage;
+    float body = (shaded * mix(0.94, 0.55 + 0.4 * terminatorBand, lighting) + lit * (0.04 + mottle * 0.6)) * u_inkCoverage;
     ink = body;
-    solid = shaded * smoothstep(0.2, 0.0, coverD + radius * 0.05) * 0.0 + shaded * smoothstep(0.0, radius * 0.5, -coverD);
+    solid = shaded * mix(1.0, smoothstep(0.0, radius * 0.5, -coverD), lighting);
     float shadedSide = 0.3 + 0.7 * smoothstep(-0.5, 0.9, dot(toward, -light));
     ink = max(ink, corona * u_halftone * 0.55 * shadedSide * (1.0 - inside));
     spot = spotCorona * 0.4 * (1.0 - inside) * smoothstep(-0.5, 0.9, dot(toward, -light));
   } else if (mode < 2.5) {
-    vec2 lit2 = centre + light * radius * 0.07;
+    vec2 lit2 = centre + light * radius * 0.07 * lighting;
     float rim = lunarDisc(q, lit2, radius * 1.002, rough * 0.6, 331.0);
     float body = lunarDisc(q, centre, radius * 0.985, rough, 333.0);
     float bodyMask = 1.0 - smoothstep(-aa, aa, body);
@@ -131,16 +135,16 @@ vec4 lunarMain(vec2 uv, vec2 q, float aspect) {
     float shift = mix(0.2, 0.6, u_overlap);
     vec2 cover = centre + light * radius * shift * 1.4;
     float coverD = length(q - cover) - radius * 1.02;
-    float lit = inside * (1.0 - smoothstep(-radius * 0.06, radius * 0.06, -coverD));
+    float lit = inside * (1.0 - smoothstep(-radius * 0.06, radius * 0.06, -coverD)) * lighting;
     float shaded = inside * (1.0 - lit);
     float mottle = (anFbm((q - centre) * 8.0, vec2(1.0), 353.0) - 0.5) * 0.3 * u_rings;
-    ink = (shaded * 0.82 + lit * (0.05 + mottle * 0.5)) * u_inkCoverage;
-    solid = shaded * smoothstep(0.0, radius * 0.5, -coverD);
+    ink = (shaded * mix(0.94, 0.82, lighting) + lit * (0.05 + mottle * 0.5)) * u_inkCoverage;
+    solid = shaded * mix(1.0, smoothstep(0.0, radius * 0.5, -coverD), lighting);
     vec2 c2 = centre + vec2(-radius * 1.45, radius * 1.18);
     float r2 = radius * 0.3;
     float d2 = lunarDisc(q, c2, r2, rough, 361.0);
     float in2 = 1.0 - smoothstep(-aa, aa, d2);
-    float moon2 = lunarMoonDensity(q, c2, r2, light, u_overlap, u_rings, 363.0);
+    float moon2 = lunarMoonDensity(q, c2, r2, light, u_overlap, u_rings, 363.0, lighting);
     ink = mix(ink, moon2 * u_inkCoverage, in2);
     solid = mix(solid, in2 * smoothstep(0.96, 0.995, moon2), in2);
     float shadedSide = 0.3 + 0.7 * smoothstep(-0.5, 0.9, dot(toward, -light));

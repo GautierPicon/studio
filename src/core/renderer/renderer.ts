@@ -22,7 +22,7 @@ const UNIFORM_DEFAULTS: Record<string, number> = {
   inkPooling: 0.3, inkDropout: 0, printSaturation: 1, printContrast: 1, colourFidelity: 0.2, limitedPalette: 0, registration: 0, inkWear: 0, inkCrack: 0,
   imperfections: 0, printDistort: 0.5, stipple: 0, printHalftone: 0, printFoldVis: 1, scanOn: 0, scanExposure: 0, scanSoftness: 0, scanGrain: 0, scanCast: 0,
   scanIllum: 0, scanStreak: 0, scanEdge: 0,
-  foldWander: 1, crumple: 0, crumpleScale: 1, crumpleDensity: 0.5, crumpleSoftness: 0.5, crumpleStress: 0.3,
+  lighting: 1, foldWander: 1, crumple: 0, crumpleScale: 1, crumpleDensity: 0.5, crumpleSoftness: 0.5, crumpleStress: 0.3,
   ...Object.fromEntries([0, 1, 2, 3].flatMap((index) => ['x', 'y', 'a', 'w', 'l', 'g'].map((key) => [`lk${index}${key}`, key === 'g' ? 0 : 0.5]))),
 };
 
