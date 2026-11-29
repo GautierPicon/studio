@@ -6,7 +6,8 @@ import { ArtworkRenderer } from '../../core/renderer/renderer';
 import { useEditorStore } from '../../store/editorStore';
 import type { DesignLayer } from '../../types/design';
 import { CanvasToolbar } from './CanvasToolbar';
-import { GRID_DIVISIONS, useView } from './viewStore';
+import { NO_GUIDES, rotatedExtent, snapAxis, snapTargets, type Guides } from './snapping';
+import { GRID_DIVISIONS, ZOOM_MAX, ZOOM_MIN, useView } from './viewStore';
 
 /** Space around the artboard inside the viewport, in px. */
 const VIEW_MARGIN = { x: 96, y: 150 };
@@ -17,8 +18,15 @@ const RES_STEP = 128;
 const PREVIEW_FILL = 0.88;
 /** Smallest tap target for a layer, in artboard px. */
 const HIT_MIN = 28;
-/** Screen px within which a dragged layer locks to the artboard's centre lines. */
-const CENTRE_SNAP_PX = 6;
+/** Screen px within which a dragged layer locks to guides. */
+const SNAP_PX = 6;
+/** Snap step for rotating with Shift held, in degrees. */
+const ROTATE_STEP = 15;
+const MIN_LAYER_SCALE = 0.01;
+const MAX_LAYER_SCALE = 10;
+/** Share of the viewport a layer fills after zoom-to-selection. */
+const FOCUS_FILL = 0.7;
+const HANDLES = ['nw', 'ne', 'sw', 'se'] as const;
 /** Pointer travel (px) beyond which a press counts as a drag, not a tap. */
 const TAP_SLOP = 4;
 /** Zoom per wheel delta unit for ctrl/pinch zoom. */
@@ -86,7 +94,8 @@ export function CanvasWorkspace() {
   const printFinish = useEditorStore((state) => state.printFinish);
   const selectedLayerId = useEditorStore((state) => state.selectedLayerId);
   const { fullPreview, zoom, pan, showGrid, set: setView } = useView();
-  const [guides, setGuides] = useState({ x: false, y: false });
+  const [guides, setGuides] = useState<Guides>(NO_GUIDES);
+  const transforming = useRef<{ mode: 'scale' | 'rotate'; id: string; cx: number; cy: number; distance: number; angle: number; scale: number; rotation: number } | null>(null);
   const press = useRef({ x: 0, y: 0, moved: false });
   const panning = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId);
@@ -227,10 +236,20 @@ export function CanvasWorkspace() {
     let dy = (event.clientY - active.startY) / (active.height * zoom);
     if (event.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
     const snapTo = (value: number) => (useView.getState().snap && !event.altKey ? Math.round(value * GRID_DIVISIONS) / GRID_DIVISIONS : value);
-    const centre = (value: number, extent: number) => (!event.altKey && Math.abs(value - 0.5) * extent * zoom < CENTRE_SNAP_PX ? 0.5 : value);
-    const x = Math.max(0, Math.min(1, centre(snapTo(active.x + dx), active.width)));
-    const y = Math.max(0, Math.min(1, centre(snapTo(active.y + dy), active.height)));
-    setGuides({ x: x === 0.5, y: y === 0.5 });
+    let x = Math.max(0, Math.min(1, snapTo(active.x + dx)));
+    let y = Math.max(0, Math.min(1, snapTo(active.y + dy)));
+    const next: Guides = { x: [], y: [] };
+    const moving = useEditorStore.getState().layers.find((item) => item.id === active.id);
+    if (moving && !event.altKey) {
+      const extent = rotatedExtent(outlineBox(moving, display), moving.rotation);
+      const others = layers.filter((item) => item.id !== active.id && pickable(item)).map((layer) => ({ layer, extent: rotatedExtent(outlineBox(layer, display), layer.rotation) }));
+      const snappedX = snapAxis(x, extent.width / display.width / 2, snapTargets(others, 'x', display.width), SNAP_PX / (display.width * zoom));
+      const snappedY = snapAxis(y, extent.height / display.height / 2, snapTargets(others, 'y', display.height), SNAP_PX / (display.height * zoom));
+      x = snappedX.value; y = snappedY.value;
+      if (snappedX.line !== undefined) next.x.push(snappedX.line);
+      if (snappedY.line !== undefined) next.y.push(snappedY.line);
+    }
+    setGuides(next);
     useEditorStore.getState().updateLayer(active.id, { x, y }, false);
   };
   // Wheel / pinch: ctrl or pinch zooms toward the cursor, plain scroll pans.
@@ -267,14 +286,57 @@ export function CanvasWorkspace() {
   };
   // Tap a layer to select it; tap anywhere else on the stage to deselect.
   const tap = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (fullPreview || press.current.moved || (event.target as HTMLElement).closest('.toolbar, .renderer-error, .exit-preview')) return;
+    if (fullPreview || press.current.moved || (event.target as HTMLElement).closest('.toolbar, .renderer-error, .exit-preview, .handle')) return;
     const rect = wrapRef.current?.getBoundingClientRect();
     if (!rect) return;
     const hit = layerAt(layers, display, (event.clientX - rect.left) / zoom, (event.clientY - rect.top) / zoom);
     useEditorStore.getState().selectLayer(hit?.id ?? '');
   };
   const endPan = () => { panning.current = null; };
-  const endDrag = () => { dragging.current = null; setGuides({ x: false, y: false }); };
+  const endDrag = () => { dragging.current = null; transforming.current = null; setGuides(NO_GUIDES); };
+
+  // Corner handles scale about the layer centre; the top handle rotates.
+  const startTransform = (event: React.PointerEvent<HTMLDivElement>, layer: DesignLayer, mode: 'scale' | 'rotate') => {
+    if (layer.locked) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const box = event.currentTarget.parentElement!.getBoundingClientRect();
+    const cx = box.left + box.width / 2;
+    const cy = box.top + box.height / 2;
+    useEditorStore.getState().beginEdit();
+    transforming.current = { mode, id: layer.id, cx, cy, distance: Math.hypot(event.clientX - cx, event.clientY - cy) || 1, angle: Math.atan2(event.clientY - cy, event.clientX - cx), scale: layer.scale, rotation: layer.rotation };
+  };
+  const moveTransform = (event: React.PointerEvent<HTMLDivElement>) => {
+    const active = transforming.current;
+    if (!active) return;
+    event.stopPropagation();
+    const update = useEditorStore.getState().updateLayer;
+    if (active.mode === 'scale') {
+      const ratio = Math.hypot(event.clientX - active.cx, event.clientY - active.cy) / active.distance;
+      update(active.id, { scale: Math.max(MIN_LAYER_SCALE, Math.min(MAX_LAYER_SCALE, active.scale * ratio)) }, false);
+    } else {
+      let rotation = active.rotation + ((Math.atan2(event.clientY - active.cy, event.clientX - active.cx) - active.angle) * 180) / Math.PI;
+      if (event.shiftKey) rotation = Math.round(rotation / ROTATE_STEP) * ROTATE_STEP;
+      update(active.id, { rotation: ((rotation + 180) % 360 + 360) % 360 - 180 }, false);
+    }
+  };
+
+  // ⌘1: actual pixels. ⌘2: zoom to the selected layer.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || (event.key !== '1' && event.key !== '2')) return;
+      event.preventDefault();
+      const clamp = (value: number) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, value));
+      if (event.key === '1') { useView.setState({ zoom: clamp(1 / display.scale), pan: { x: 0, y: 0 } }); return; }
+      if (!overlayLayer) return;
+      const extent = rotatedExtent(outlineBox(overlayLayer, display), overlayLayer.rotation);
+      const target = clamp(Math.min((viewSize.width * FOCUS_FILL) / extent.width, (viewSize.height * FOCUS_FILL) / extent.height));
+      useView.setState({ zoom: target, pan: { x: -(overlayLayer.x - 0.5) * display.width * target, y: -(overlayLayer.y - 0.5) * display.height * target } });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
   const exitFullPreview = () => setView({ fullPreview: false });
 
   return <div ref={viewRef} className={`viewport ${fullPreview || lingering ? 'previewing' : ''} ${zoom !== 1 ? 'zoomed' : ''}`} onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} onClick={tap}>
@@ -286,9 +348,14 @@ export function CanvasWorkspace() {
         {showGrid && !fullPreview && <div className="grid-overlay" style={{ '--grid-cells': GRID_DIVISIONS } as React.CSSProperties} />}
         {overlayLayer && outline && <div className={`selection ${overlayLayer.locked ? 'locked' : ''} ${overlayLayer.kind === 'solid' ? 'dashed' : ''}`} role="button" tabIndex={0} aria-label={`Move ${overlayLayer.name}`}
           style={{ left: `${overlayLayer.x * 100}%`, top: `${overlayLayer.y * 100}%`, width: outline.width, height: outline.height, transform: `translate(-50%, -50%) rotate(${overlayLayer.rotation}deg)` }}
-          onPointerDown={(event) => startDrag(event, overlayLayer)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} />}
-        {guides.x && <div className="guide vertical" />}
-        {guides.y && <div className="guide horizontal" />}
+          onPointerDown={(event) => startDrag(event, overlayLayer)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+          {!overlayLayer.locked && <>
+            {HANDLES.map((corner) => <div key={corner} className={`handle ${corner}`} onPointerDown={(event) => startTransform(event, overlayLayer, 'scale')} onPointerMove={moveTransform} onPointerUp={endDrag} onPointerCancel={endDrag} />)}
+            <div className="handle rotate" onPointerDown={(event) => startTransform(event, overlayLayer, 'rotate')} onPointerMove={moveTransform} onPointerUp={endDrag} onPointerCancel={endDrag} />
+          </>}
+        </div>}
+        {guides.x.map((line) => <div key={`x${line}`} className="guide vertical" style={{ left: `${line * 100}%` }} />)}
+        {guides.y.map((line) => <div key={`y${line}`} className="guide horizontal" style={{ top: `${line * 100}%` }} />)}
       </div>
     </div>}
     {rendererError && <div className="renderer-error"><h2>Preview unavailable</h2><p>{rendererError}</p><button type="button" className="btn primary" onClick={() => window.location.reload()}>Reload editor</button><small>Your work is autosaved on this device.</small></div>}

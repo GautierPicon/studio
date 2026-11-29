@@ -24,6 +24,7 @@
   --fill: rgba(255, 255, 255, 0.1);
   --stage-dot: rgba(255, 255, 255, 0.045);
   --artboard-bg: #000;
+  --handle-size: 9px;
   --guide: #ffd60a;
   --grid-line: rgba(255, 255, 255, 0.22);
   --checker-a: #2b2c30;
