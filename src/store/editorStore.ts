@@ -23,7 +23,10 @@ interface Snapshot {
 interface EditorState extends Snapshot {
   designName: string;
   sidebarPanel: SidebarPanel;
+  /** Primary selection (what the inspector edits). */
   selectedLayerId: string;
+  /** Every selected layer, including the primary one. */
+  selectedLayerIds: string[];
   locks: string[];
   past: Snapshot[];
   future: Snapshot[];
@@ -42,6 +45,10 @@ interface EditorState extends Snapshot {
   updateLayer: (id: string, values: Partial<DesignLayer>, history?: boolean) => void;
   beginEdit: () => void;
   selectLayer: (id: string) => void;
+  setSelection: (ids: string[]) => void;
+  toggleSelect: (id: string) => void;
+  updateLayers: (patches: Record<string, Partial<DesignLayer>>, history?: boolean) => void;
+  deleteLayers: (ids: string[]) => void;
   moveLayer: (id: string, direction: -1 | 1) => void;
   deleteLayer: (id: string) => void;
   duplicateLayer: (id: string) => void;
@@ -91,6 +98,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     designName: 'Untitled study',
     sidebarPanel: 'create',
     selectedLayerId: initialLayer.id,
+    selectedLayerIds: [initialLayer.id],
     locks: [],
     past: [],
     future: [],
@@ -152,7 +160,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     addLayer: (kind, source) => {
       const layer = createLayer(id(), kind, source);
       commit({ layers: [...get().layers, layer] });
-      set({ selectedLayerId: layer.id, sidebarPanel: 'layers' });
+      set({ selectedLayerId: layer.id, selectedLayerIds: [layer.id], sidebarPanel: 'layers' });
     },
     setPrintFinish: (printFinish, history = true) => {
       if (history) commit({ printFinish });
@@ -183,7 +191,23 @@ export const useEditorStore = create<EditorState>((set, get) => {
       else set({ layers });
     },
     beginEdit: () => set((state) => ({ past: [...state.past, cloneSnapshot(state)].slice(-80), future: [] })),
-    selectLayer: (selectedLayerId) => set({ selectedLayerId }),
+    selectLayer: (selectedLayerId) => set({ selectedLayerId, selectedLayerIds: selectedLayerId ? [selectedLayerId] : [] }),
+    setSelection: (ids) => set({ selectedLayerId: ids[ids.length - 1] ?? '', selectedLayerIds: ids }),
+    toggleSelect: (layerId) => set((state) => {
+      const ids = state.selectedLayerIds.includes(layerId) ? state.selectedLayerIds.filter((item) => item !== layerId) : [...state.selectedLayerIds, layerId];
+      return { selectedLayerIds: ids, selectedLayerId: ids[ids.length - 1] ?? '' };
+    }),
+    updateLayers: (patches, history = true) => {
+      const layers = get().layers.map((layer) => patches[layer.id] ? { ...layer, ...patches[layer.id] } : layer);
+      if (history) commit({ layers });
+      else set({ layers });
+    },
+    deleteLayers: (ids) => {
+      const layers = get().layers.filter((layer) => !ids.includes(layer.id));
+      if (!layers.length) return;
+      commit({ layers });
+      set({ selectedLayerId: layers[layers.length - 1].id, selectedLayerIds: [layers[layers.length - 1].id] });
+    },
     moveLayer: (layerId, direction) => {
       const layers = [...get().layers];
       const index = layers.findIndex((layer) => layer.id === layerId);
@@ -196,7 +220,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const layers = get().layers.filter((layer) => layer.id !== layerId);
       if (!layers.length) return;
       commit({ layers });
-      if (get().selectedLayerId === layerId) set({ selectedLayerId: layers[layers.length - 1].id });
+      if (get().selectedLayerId === layerId) set({ selectedLayerId: layers[layers.length - 1].id, selectedLayerIds: [layers[layers.length - 1].id] });
     },
     duplicateLayer: (layerId) => {
       const layer = get().layers.find((item) => item.id === layerId);
@@ -205,7 +229,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const layers = [...get().layers];
       layers.splice(layers.indexOf(layer) + 1, 0, copy);
       commit({ layers });
-      set({ selectedLayerId: copy.id });
+      set({ selectedLayerId: copy.id, selectedLayerIds: [copy.id] });
     },
     toggleLock: (key) => set((state) => ({ locks: state.locks.includes(key) ? state.locks.filter((item) => item !== key) : [...state.locks, key] })),
     undo: () => set((state) => {
@@ -218,7 +242,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       if (!next) return state;
       return { ...next, past: [...state.past, cloneSnapshot(state)], future: state.future.slice(1) };
     }),
-    loadSnapshot: (snapshot, designName = 'Untitled study') => set({ ...cloneSnapshot(snapshot), designName, past: [], future: [], selectedLayerId: snapshot.layers[snapshot.layers.length - 1]?.id ?? '' }),
+    loadSnapshot: (snapshot, designName = 'Untitled study') => set({ ...cloneSnapshot(snapshot), designName, past: [], future: [], selectedLayerId: snapshot.layers[snapshot.layers.length - 1]?.id ?? '', selectedLayerIds: snapshot.layers.slice(-1).map((layer) => layer.id) }),
     setDesignName: (designName) => set({ designName }),
   };
 });
