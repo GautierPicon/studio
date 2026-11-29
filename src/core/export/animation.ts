@@ -1,3 +1,4 @@
+import { animateLayers } from '../animation/layerMotion';
 import { animatedParams, frameCount, grainShiftForFrame, motionUniforms, phaseOfFrame, type AnimationSettings } from '../animation/motion';
 import { renderComposite, ExportSession, type ExportConfig } from './exportArtwork';
 import { buildPalette, GifEncoder } from './gif';
@@ -21,6 +22,7 @@ export function renderLoopFrame(config: AnimationConfig, settings: AnimationSett
   const phase = phaseOfFrame(index, frames);
   return renderComposite({
     ...config, format: 'png', quality: 1,
+    layers: animateLayers(config.layers, phase),
     params: animatedParams(config.generator, config.params, phase, settings),
     frame: { phase, motion: motionUniforms(config.generator, settings), grainShift: grainShiftForFrame(index, settings) },
   }, undefined, session);

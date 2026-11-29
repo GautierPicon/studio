@@ -2,6 +2,7 @@ import { Copy, Lock, Trash2, Unlock } from 'lucide-react';
 import { BLEND_MODES, FONT_OPTIONS, FONT_WEIGHTS, SHAPES } from '../../core/layers/layers';
 import { isPaperLayer } from '../../core/export/exportArtwork';
 import { useEditorStore } from '../../store/editorStore';
+import { canMoveLayer, DEFAULT_LAYER_MOTION, LAYER_MOTIONS, type LayerMotion, type LayerMotionStyle } from '../../core/animation/layerMotion';
 import { ancestorsOf, descendantIds } from '../../core/layers/tree';
 import { ColorField, NumberField, Section, Segmented, SelectField, SliderField, SwitchField, TextField } from '../../ui/fields';
 import { IconButton } from '../../ui/primitives';
@@ -55,6 +56,7 @@ export function LayerInspector({ layer }: { layer: DesignLayer }) {
       </>}
       <AppearanceSection layer={layer} />
       {!paperLayer && <CompositingSection layer={layer} />}
+      {canMoveLayer(layer) && <LayerMotionSection layer={layer} />}
     </div>
   </>;
 }
@@ -93,5 +95,19 @@ export function CompositingSection({ layer, defaultOpen = false }: { layer: Desi
     {layer.kind !== 'artwork' && <SwitchField label="Clip to layer below" hint="Show this layer only where the layer beneath it is drawn" checked={!!layer.clip} onChange={(clip) => update(layer.id, { clip })} />}
     <SelectField label="Mask" value={layer.maskId ?? NO_MASK} options={options} onChange={(value: string) => update(layer.id, { maskId: value === NO_MASK ? undefined : value, maskInvert: value === NO_MASK ? undefined : layer.maskInvert })} />
     {layer.maskId && <SwitchField label="Invert mask" hint="Hide the layer where the mask is drawn instead" checked={!!layer.maskInvert} onChange={(maskInvert) => update(layer.id, { maskInvert })} />}
+  </Section>;
+}
+
+/** Looping movement for one layer. It plays with the artwork's loop in the preview and in GIF / video export. */
+export function LayerMotionSection({ layer }: { layer: DesignLayer }) {
+  const update = useEditorStore((state) => state.updateLayer);
+  const motion = layer.motion ?? { ...DEFAULT_LAYER_MOTION, style: 'none' as LayerMotionStyle };
+  const set = (patch: Partial<LayerMotion>, history = true) => update(layer.id, { motion: { ...motion, ...patch } }, history);
+  const active = motion.style !== 'none';
+  return <Section title="Motion" defaultOpen={active}>
+    <SelectField label="Movement" value={motion.style} options={LAYER_MOTIONS.map(({ value, label }) => ({ value, label }))} onChange={(style: LayerMotionStyle) => set({ style, ...(layer.motion ? {} : { amount: DEFAULT_LAYER_MOTION.amount }) })} />
+    {active && motion.style !== 'spin' && <SliderField label="Amount" value={motion.amount} min={0} max={1} step={0.01} scale={100} suffix="%" onBegin={() => useEditorStore.getState().beginEdit()} onChange={(amount) => set({ amount }, false)} />}
+    {active && <SliderField label="Start offset" value={motion.offset} min={0} max={1} step={0.01} scale={100} suffix="%" onBegin={() => useEditorStore.getState().beginEdit()} onChange={(offset) => set({ offset }, false)} />}
+    {active && <p className="field-hint">Press play on the canvas toolbar (or P) to see it. The loop length is shared with the artwork.</p>}
   </Section>;
 }

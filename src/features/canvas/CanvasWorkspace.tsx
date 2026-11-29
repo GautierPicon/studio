@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { drawDesignLayers, isPaperLayer, previewPaperLookup, renderPrintPreview, splitPrintLayers } from '../../core/export/exportArtwork';
 import { isEffectivelyLocked, isEffectivelyVisible, leafLayers, maskSourceIds } from '../../core/layers/tree';
+import { animateLayers } from '../../core/animation/layerMotion';
 import { animatedParams, DEFAULT_ANIMATION, frameCount, grainShiftForFrame, motionUniforms } from '../../core/animation/motion';
 import { GENERATOR_BY_ID } from '../../core/generators';
 import { ArtworkRenderer } from '../../core/renderer/renderer';
@@ -231,9 +232,11 @@ export function CanvasWorkspace() {
     if (!context) return;
     context.clearRect(0, 0, size.width, size.height);
     const artwork = canvasRef.current ?? undefined;
+    // layers with their own motion follow the same loop phase as the artwork
+    const shown = playing && phase > 0 ? animateLayers(layers, phase) : layers;
     if (printFinish?.enabled) {
       // Print Finish preview: flatten what is printed, run the GL print pass, draw the rest on top.
-      const { printed, rest } = splitPrintLayers(layers, printFinish);
+      const { printed, rest } = splitPrintLayers(shown, printFinish);
       const flat = flatRef.current ?? (flatRef.current = document.createElement('canvas'));
       flat.width = size.width;
       flat.height = size.height;
@@ -249,8 +252,8 @@ export function CanvasWorkspace() {
         }
       }
     }
-    drawDesignLayers(context, size.width, size.height, width, height, layers, true, artwork, previewPaperLookup);
-  }, [assetVersion, height, layers, previewVersion, printFinish, shownPx, width]);
+    drawDesignLayers(context, size.width, size.height, width, height, shown, true, artwork, previewPaperLookup);
+  }, [assetVersion, height, layers, phase, playing, previewVersion, printFinish, shownPx, width]);
 
   useEffect(() => {
     const refresh = () => setAssetVersion((value) => value + 1);

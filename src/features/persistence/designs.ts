@@ -1,6 +1,7 @@
 import type { DesignDocument, GeneratorId, ParameterValues, DesignLayer } from '../../types/design';
 import { GENERATOR_BY_ID } from '../../core/generators';
 import { legacyIdFor } from '../../core/generators/legacy';
+import { isLayerMotion } from '../../core/animation/layerMotion';
 import { normalizeAnimation } from '../../core/animation/motion';
 import { normalizePrintFinish } from '../../core/print/printFinish';
 
@@ -192,7 +193,7 @@ function isValidLayer(value: unknown): value is DesignLayer {
   const layer = value as Partial<DesignLayer>;
   return typeof layer.id === 'string' && typeof layer.name === 'string'
     && ['artwork', 'text', 'solid', 'shape', 'texture', 'image', 'logo', 'group'].includes(String(layer.kind))
-    && (layer.parentId === undefined || typeof layer.parentId === 'string') && (layer.maskId === undefined || typeof layer.maskId === 'string')
+    && (layer.parentId === undefined || typeof layer.parentId === 'string') && (layer.maskId === undefined || typeof layer.maskId === 'string') && (layer.motion === undefined || isLayerMotion(layer.motion))
     && typeof layer.visible === 'boolean' && typeof layer.locked === 'boolean'
     && typeof layer.opacity === 'number' && typeof layer.x === 'number' && typeof layer.y === 'number'
     && typeof layer.scale === 'number' && typeof layer.rotation === 'number'

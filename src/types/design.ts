@@ -1,7 +1,8 @@
 import type { AnimationSettings } from '../core/animation/motion';
+import type { LayerMotion } from '../core/animation/layerMotion';
 import type { PrintFinish } from '../core/print/printFinish';
 
-export type GeneratorId = 'midnight' | 'lunar' | 'eclipse' | 'solar' | 'horizon' | 'leak' | 'midnight-v1' | 'lunar-v1' | 'solar-v1' | 'paper' | 'aurora' | 'contour' | 'mesh';
+export type GeneratorId = 'midnight' | 'lunar' | 'eclipse' | 'solar' | 'horizon' | 'leak' | 'midnight-v1' | 'lunar-v1' | 'solar-v1' | 'paper' | 'aurora' | 'contour' | 'mesh' | 'ripple' | 'strata' | 'halftone';
 export type EditorSection = 'Composition' | 'Colours' | 'Lighting' | 'Texture' | 'Geometry' | 'Effects' | 'Material' | 'Folds' | 'Ageing' | 'Advanced';
 export type ParameterKind = 'slider' | 'number' | 'color' | 'toggle' | 'select';
 export type ParamValue = number | string | boolean;
@@ -67,6 +68,8 @@ export interface DesignLayer {
   /** Layer whose alpha masks this one. A layer used as a mask is not drawn on its own. */
   maskId?: string;
   maskInvert?: boolean;
+  /** Looping movement for this layer in animated previews and exports. */
+  motion?: LayerMotion;
 }
 
 export interface DesignDocument {
