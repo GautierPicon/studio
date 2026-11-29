@@ -28,6 +28,7 @@ export interface PresetDefinition {
 }
 
 export type LayerKind = 'artwork' | 'text' | 'solid' | 'shape' | 'texture' | 'image' | 'logo';
+export type ShapeKind = 'circle' | 'square' | 'rounded' | 'ring' | 'triangle' | 'line';
 export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'soft-light' | 'hard-light' | 'darken' | 'lighten' | 'difference';
 
 export interface DesignLayer {
@@ -49,7 +50,15 @@ export interface DesignLayer {
   fontWeight?: number;
   letterSpacing?: number;
   align?: CanvasTextAlign;
+  lineHeight?: number;
+  /** Shape layers: form, edge length as a fraction of the shorter canvas side, and stroke weight as a fraction of that. */
+  shape?: ShapeKind;
+  size?: number;
+  thickness?: number;
   source?: string;
+  /** Paper layers: overrides on top of the stock named by `source`, and the stock's grain seed. */
+  params?: ParameterValues;
+  seed?: number;
 }
 
 export interface DesignDocument {
@@ -70,11 +79,16 @@ export interface DesignDocument {
 
 export const DEFAULT_CANVAS = { width: 1600, height: 1600 };
 export const CANVAS_PRESETS = [
-  { name: 'Landscape', width: 1600, height: 900 },
-  { name: 'Full HD', width: 1920, height: 1080 },
-  { name: '4K', width: 3840, height: 2160 },
   { name: 'Square', width: 1600, height: 1600 },
+  { name: 'Landscape', width: 1600, height: 900 },
   { name: 'Portrait', width: 1080, height: 1350 },
   { name: 'Story', width: 1080, height: 1920 },
   { name: 'Social card', width: 1200, height: 630 },
+  { name: 'Full HD', width: 1920, height: 1080 },
+  { name: '4K', width: 3840, height: 2160 },
+  { name: '5K', width: 5120, height: 2880 },
+  { name: 'Phone', width: 1170, height: 2532 },
+  { name: 'A3 poster', width: 3508, height: 4961 },
+  { name: '18 × 24 in', width: 5400, height: 7200 },
+  { name: '24 × 36 in', width: 7200, height: 10800 },
 ] as const;

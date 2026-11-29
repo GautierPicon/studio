@@ -16,6 +16,9 @@ export interface PrintFinish {
   // paper
   stock: string;
   paperColour: string | null;
+  /** Overrides applied on top of the chosen stock, so any paper setting is editable. */
+  stockParams: ParameterValues;
+  stockSeed?: number;
   textureVisibility: number;
   relief: number;
   // ink
@@ -72,7 +75,7 @@ export const METHOD_DEFAULTS: Record<PrintMethod, Partial<PrintFinish>> = {
 
 export const DEFAULT_PRINT_FINISH: PrintFinish = {
   version: PRINT_FINISH_VERSION, enabled: true, scope: 'composition', intensity: 1,
-  stock: 'paper-editorial', paperColour: null, textureVisibility: 1, relief: 1,
+  stock: 'paper-editorial', paperColour: null, stockParams: {}, textureVisibility: 1, relief: 1,
   method: 'Fine Art', inkDensity: 1, absorption: 0.2, spread: 0.25, variation: 0.1, blackDensity: 0.9, underbase: 0,
   saturation: 1, contrast: 1, fidelity: 0.2, limitedPalette: 0,
   foldVisibility: 1, wrinkle: 1, wear: 0, imperfections: 0,
@@ -91,13 +94,13 @@ export function applyPrintMethod(print: PrintFinish, method: PrintMethod): Print
 }
 
 export function printStockSeed(print: PrintFinish): number {
-  return GENERATOR_BY_ID.paper.presets.find((preset) => preset.id === print.stock)?.seed ?? 71003;
+  return typeof print.stockSeed === 'number' ? print.stockSeed : GENERATOR_BY_ID.paper.presets.find((preset) => preset.id === print.stock)?.seed ?? 71003;
 }
 
 /** Paper parameters (the stock, adjusted by the finish) plus the print-model parameters, as shader inputs. */
 export function printShaderParams(print: PrintFinish): ParameterValues {
   const preset = GENERATOR_BY_ID.paper.presets.find((item) => item.id === print.stock) ?? GENERATOR_BY_ID.paper.presets[0];
-  const paper = mergePreset(preset);
+  const paper: ParameterValues = { ...mergePreset(preset), ...print.stockParams };
   const num = (key: string) => Number(paper[key]);
   const visibility = print.textureVisibility;
   return {
@@ -150,7 +153,7 @@ export function normalizePrintFinish(value: unknown): { ok: true; print: PrintFi
   if (input.version !== PRINT_FINISH_VERSION) return { ok: false, error: `Unsupported Print Finish version: ${String(input.version)}.` };
   const print = { ...DEFAULT_PRINT_FINISH } as Record<string, unknown>;
   for (const key of Object.keys(DEFAULT_PRINT_FINISH)) {
-    if (!(key in input)) continue;
+    if (key === 'stockParams' || !(key in input)) continue;
     const fallback = (DEFAULT_PRINT_FINISH as unknown as Record<string, unknown>)[key];
     const next = input[key];
     if (typeof fallback === 'number' && typeof next === 'number' && Number.isFinite(next)) print[key] = next;
@@ -159,9 +162,20 @@ export function normalizePrintFinish(value: unknown): { ok: true; print: PrintFi
     else if (fallback === null && (next === null || typeof next === 'number' || typeof next === 'string')) print[key] = next;
     else return { ok: false, error: `Print Finish setting “${key}” has an invalid value.` };
   }
+  print.stockParams = sanitizeParams(input.stockParams);
+  if (typeof input.stockSeed === 'number' && Number.isFinite(input.stockSeed)) print.stockSeed = input.stockSeed;
   const result = print as unknown as PrintFinish;
   if (!PRINT_METHODS.includes(result.method)) return { ok: false, error: 'Print method is not recognised.' };
   if (!GENERATOR_BY_ID.paper.presets.some((preset) => preset.id === result.stock)) return { ok: false, error: 'Paper stock is not recognised.' };
   if (result.scope !== 'composition' && result.scope !== 'artwork') return { ok: false, error: 'Print scope is not recognised.' };
   return { ok: true, print: result };
+}
+
+function sanitizeParams(value: unknown): ParameterValues {
+  const out: ParameterValues = {};
+  if (!value || typeof value !== 'object') return out;
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === 'string' || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item))) out[key] = item;
+  }
+  return out;
 }

@@ -84,21 +84,53 @@ export const PAPER_SOURCE_PREFIX = 'paper-';
 export const isPaperLayer = (layer: DesignLayer): boolean => layer.kind === 'texture' && !!layer.source?.startsWith(PAPER_SOURCE_PREFIX);
 export type PaperLookup = (layer: DesignLayer, width: number, height: number) => CanvasImageSource | undefined;
 
+/** The stock a paper layer renders: its preset, then the layer's own overrides. */
+export function paperSpec(layer: DesignLayer): { seed: number; params: ParameterValues } | undefined {
+  const preset = GENERATOR_BY_ID.paper.presets.find((item) => item.id === layer.source);
+  if (!preset) return undefined;
+  return { seed: layer.seed ?? preset.seed, params: { ...mergePreset(preset), ...layer.params } };
+}
+
 const paperPreviewCache = new Map<string, HTMLCanvasElement>();
 /** Synchronous preview renderer for paper layers; cached per stock and size. */
 export const previewPaperLookup: PaperLookup = (layer, width, height) => {
-  const preset = GENERATOR_BY_ID.paper.presets.find((item) => item.id === layer.source);
-  if (!preset) return undefined;
-  const key = `${preset.id}:${width}x${height}`;
+  const spec = paperSpec(layer);
+  if (!spec) return undefined;
+  const key = `${layer.source}:${spec.seed}:${JSON.stringify(layer.params ?? {})}:${width}x${height}`;
   let canvas = paperPreviewCache.get(key);
   if (!canvas) {
     canvas = document.createElement('canvas');
-    renderThumbnail({ generator: 'paper', seed: preset.seed, params: mergePreset(preset), width, height }, canvas);
-    if (paperPreviewCache.size > 8) paperPreviewCache.delete(paperPreviewCache.keys().next().value as string);
+    renderThumbnail({ generator: 'paper', seed: spec.seed, params: spec.params, width, height }, canvas);
+    if (paperPreviewCache.size > 12) paperPreviewCache.delete(paperPreviewCache.keys().next().value as string);
     paperPreviewCache.set(key, canvas);
   }
   return canvas;
 };
+
+/** Draws a shape layer centred on the origin. Size is a fraction of the shorter canvas side. */
+export function drawShape(context: CanvasRenderingContext2D, layer: DesignLayer, width: number, height: number): void {
+  const size = (layer.size ?? 0.32) * Math.min(width, height);
+  const half = size / 2;
+  const weight = Math.max(1, (layer.thickness ?? 0.08) * size);
+  const colour = layer.color ?? '#ffffff';
+  context.fillStyle = colour;
+  context.strokeStyle = colour;
+  context.beginPath();
+  switch (layer.shape ?? 'circle') {
+    case 'square': context.rect(-half, -half, size, size); context.fill(); break;
+    case 'rounded': {
+      const r = size * 0.22;
+      context.moveTo(-half + r, -half);
+      context.arcTo(half, -half, half, half, r); context.arcTo(half, half, -half, half, r);
+      context.arcTo(-half, half, -half, -half, r); context.arcTo(-half, -half, half, -half, r);
+      context.closePath(); context.fill(); break;
+    }
+    case 'ring': context.lineWidth = weight; context.arc(0, 0, half - weight / 2, 0, Math.PI * 2); context.stroke(); break;
+    case 'triangle': context.moveTo(0, -half); context.lineTo(half, half * 0.8); context.lineTo(-half, half * 0.8); context.closePath(); context.fill(); break;
+    case 'line': context.rect(-half, -weight / 2, size, weight); context.fill(); break;
+    default: context.arc(0, 0, half, 0, Math.PI * 2); context.fill();
+  }
+}
 
 export function drawDesignLayers(
   context: CanvasRenderingContext2D,
@@ -129,10 +161,7 @@ export function drawDesignLayers(
       context.fillStyle = layer.color ?? '#000000';
       context.fillRect(-width * 1.5, -height * 1.5, width * 3, height * 3);
     } else if (layer.kind === 'shape') {
-      context.fillStyle = layer.color ?? '#ffffff';
-      context.beginPath();
-      context.arc(0, 0, Math.min(width, height) * 0.16, 0, Math.PI * 2);
-      context.fill();
+      drawShape(context, layer, width, height);
     } else if (layer.kind === 'text') {
       const fontSize = Math.max(1, (layer.fontSize ?? 120) * scale);
       context.fillStyle = layer.color ?? '#ffffff';
@@ -141,7 +170,7 @@ export function drawDesignLayers(
       context.font = `${layer.fontWeight ?? 500} ${fontSize}px ${layer.fontFamily ?? 'sans-serif'}`;
       if ('letterSpacing' in context) context.letterSpacing = `${(layer.letterSpacing ?? 0) * scale}px`;
       const lines = (layer.content ?? '').split('\n');
-      const lineHeight = fontSize * 1.16;
+      const lineHeight = fontSize * (layer.lineHeight ?? 1.16);
       const startY = -((lines.length - 1) * lineHeight) / 2;
       lines.forEach((line, index) => context.fillText(line, 0, startY + index * lineHeight));
     } else if ((layer.kind === 'image' || layer.kind === 'logo') && layer.source) {
@@ -238,9 +267,9 @@ export async function renderExport(config: ExportConfig, onProgress?: (progress:
   // Paper substrates go through this same tiled export path, then composite beneath the artwork.
   const papers = new Map<string, ImageBitmap>();
   for (const layer of compositionLayers.filter((item) => item.visible && isPaperLayer(item))) {
-    const preset = GENERATOR_BY_ID.paper.presets.find((item) => item.id === layer.source);
-    if (!preset) continue;
-    const blob = await renderExport({ generator: 'paper', params: mergePreset(preset), seed: preset.seed, width: config.width, height: config.height, layers: [{ ...layer, kind: 'artwork', blendMode: 'normal', opacity: 1, x: 0.5, y: 0.5, scale: 1, rotation: 0 }], format: 'png', quality: 1, filename: 'paper.png', backgroundOnly: false });
+    const spec = paperSpec(layer);
+    if (!spec) continue;
+    const blob = await renderExport({ generator: 'paper', params: spec.params, seed: spec.seed, width: config.width, height: config.height, layers: [{ ...layer, kind: 'artwork', blendMode: 'normal', opacity: 1, x: 0.5, y: 0.5, scale: 1, rotation: 0 }], format: 'png', quality: 1, filename: 'paper.png', backgroundOnly: false });
     papers.set(layer.id, await createImageBitmap(blob));
   }
   drawDesignLayers(context, config.width, config.height, config.width, config.height, compositionLayers, true, generatedArtwork, (layer) => papers.get(layer.id));
