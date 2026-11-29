@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { drawDesignLayers, isPaperLayer, previewPaperLookup, renderPrintPreview, splitPrintLayers } from '../../core/export/exportArtwork';
 import { isEffectivelyLocked, isEffectivelyVisible, leafLayers, maskSourceIds } from '../../core/layers/tree';
+import { animatedParams, DEFAULT_ANIMATION, frameCount, grainShiftForFrame, motionUniforms } from '../../core/animation/motion';
 import { GENERATOR_BY_ID } from '../../core/generators';
 import { ArtworkRenderer } from '../../core/renderer/renderer';
 import { useEditorStore } from '../../store/editorStore';
@@ -23,6 +24,8 @@ const HIT_MIN = 28;
 const HIT_MIN_TOUCH = 44;
 /** Screen px within which a dragged layer locks to guides. */
 const SNAP_PX = 6;
+/** Preview frame-rate ceiling; the exported file still uses the chosen rate. */
+const PREVIEW_FPS_CAP = 30;
 /** Snap step for rotating with Shift held, in degrees. */
 const ROTATE_STEP = 15;
 const MIN_LAYER_SCALE = 0.01;
@@ -94,7 +97,9 @@ export function CanvasWorkspace() {
   const height = useEditorStore((state) => state.height);
   const layers = useEditorStore((state) => state.layers);
   const printFinish = useEditorStore((state) => state.printFinish);
-  const { fullPreview, zoom, pan, showGrid, set: setView } = useView();
+  const { fullPreview, zoom, pan, showGrid, playing, set: setView } = useView();
+  const animation = useEditorStore((state) => state.animation);
+  const [phase, setPhase] = useState(0);
   const [guides, setGuides] = useState<Guides>(NO_GUIDES);
   const transforming = useRef<{ mode: 'scale' | 'rotate'; id: string; cx: number; cy: number; distance: number; angle: number; scale: number; rotation: number } | null>(null);
   type Gesture =
@@ -116,6 +121,24 @@ export function CanvasWorkspace() {
     const scale = fit;
     return { display: { width: Math.max(32, width * scale), height: Math.max(32, height * scale), scale } };
   }, [height, viewSize.height, viewSize.width, width]);
+
+  // Motion preview: advance the loop phase in step with the clock, a few dozen times a second.
+  useEffect(() => {
+    if (!playing) { setPhase(0); return; }
+    const settings = animation ?? DEFAULT_ANIMATION;
+    const interval = 1000 / Math.min(settings.fps, PREVIEW_FPS_CAP);
+    const start = performance.now();
+    let last = 0;
+    let frame = 0;
+    const tick = (now: number) => {
+      frame = window.requestAnimationFrame(tick);
+      if (now - last < interval) return;
+      last = now;
+      setPhase((((now - start) / 1000) / settings.duration) % 1);
+    };
+    frame = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frame);
+  }, [animation, playing]);
 
   // Keep the lightbox stacking order until the close animation has finished.
   useEffect(() => {
@@ -182,7 +205,13 @@ export function CanvasWorkspace() {
     const frame = window.requestAnimationFrame(() => {
       setView({ rendering: true });
       try {
-        renderer.render({ generator, params, seed, ...size, fullWidth: width, fullHeight: height });
+        const settings = animation ?? DEFAULT_ANIMATION;
+        const moving = playing && phase > 0;
+        renderer.render({
+          generator, seed, ...size, fullWidth: width, fullHeight: height,
+          params: moving ? animatedParams(generator, params, phase, settings) : params,
+          ...(moving ? { phase, motion: motionUniforms(generator, settings), grainShift: grainShiftForFrame(Math.floor(phase * frameCount(settings)), settings) } : {}),
+        });
         setPreviewVersion((value) => value + 1);
       } catch (error) {
         setRendererError(error instanceof Error ? error.message : 'The preview failed to render.');
@@ -190,7 +219,7 @@ export function CanvasWorkspace() {
       setView({ rendering: false });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [generator, height, params, rendererError, seed, setView, shownPx, viewSize.width, width]);
+  }, [animation, generator, height, params, phase, playing, rendererError, seed, setView, shownPx, viewSize.width, width]);
 
   useEffect(() => {
     const canvas = overlayRef.current;

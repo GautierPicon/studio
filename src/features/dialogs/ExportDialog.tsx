@@ -1,5 +1,8 @@
 import { Download, Layers } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { ANIMATION_LIMITS, DEFAULT_ANIMATION, frameCount } from '../../core/animation/motion';
+import { renderAnimation } from '../../core/export/animation';
+import { webmSupported } from '../../core/export/webm';
 import { downloadBlob, renderExport } from '../../core/export/exportArtwork';
 import { createZip } from '../../core/export/zip';
 import { CANVAS_PRESETS } from '../../types/design';
@@ -10,11 +13,18 @@ import { toast } from '../../ui/toast';
 import { createDocument } from '../persistence/designs';
 import { useDialogs } from './dialogStore';
 
-type Format = 'png' | 'jpeg' | 'webp' | 'json';
-const FORMATS = [{ value: 'png', label: 'PNG' }, { value: 'jpeg', label: 'JPEG' }, { value: 'webp', label: 'WebP' }, { value: 'json', label: 'Design' }] as const;
+type Format = 'png' | 'jpeg' | 'webp' | 'gif' | 'webm' | 'json';
+const FORMATS = [
+  { value: 'png', label: 'PNG' }, { value: 'jpeg', label: 'JPEG' }, { value: 'webp', label: 'WebP' }, { value: 'gif', label: 'GIF' },
+  ...(webmSupported() ? [{ value: 'webm', label: 'Video' } as const] : []), { value: 'json', label: 'Design' },
+] as const;
+/** Longest edge offered by default for each animated format; loops are heavy, so they start small. */
+const ANIMATED_EDGE: Record<'gif' | 'webm', number> = { gif: 720, webm: 1280 };
+/** Frames × pixels beyond which an export is likely to take a long time or run out of memory. */
+const HEAVY_EXPORT = 400_000_000;
 const SCALES = [1, 2, 3, 4];
 const MODES = [{ value: 'single', label: 'Single' }, { value: 'batch', label: 'Batch' }] as const;
-const IMAGE_FORMATS = FORMATS.filter((item) => item.value !== 'json');
+const STILL_FORMATS = FORMATS.filter((item) => item.value !== 'json' && item.value !== 'gif' && item.value !== 'webm');
 const MAX_EDGE = 32768;
 const slug = (name: string) => name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'elaris-study';
 
@@ -29,6 +39,10 @@ function ExportForm({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<'single' | 'batch'>('single');
   const [sizes, setSizes] = useState<string[]>([]);
   const [format, setFormat] = useState<Format>('png');
+  const motion = state.animation ?? DEFAULT_ANIMATION;
+  const [duration, setDuration] = useState(motion.duration);
+  const [fps, setFps] = useState(Math.min(motion.fps, 30));
+  const abort = useRef<AbortController | null>(null);
   const [w, setW] = useState(state.width);
   const [h, setH] = useState(state.height);
   const [quality, setQuality] = useState(0.92);
@@ -38,8 +52,19 @@ function ExportForm({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const batch = mode === 'batch';
+  const animated = !batch && (format === 'gif' || format === 'webm');
   const isImage = format !== 'json' || batch;
-  const extension = format === 'jpeg' ? 'jpg' : format === 'json' ? 'json' : format;
+  const extension = format === 'jpeg' ? 'jpg' : format;
+  const frames = frameCount({ ...motion, duration, fps });
+  const heavy = animated && frames * w * h > HEAVY_EXPORT;
+  /** Switches format, bringing animated outputs down to a sensible size the first time. */
+  const chooseFormat = (next: Format) => {
+    setFormat(next);
+    if (next === 'gif' || next === 'webm') {
+      const fit = Math.min(1, ANIMATED_EDGE[next] / Math.max(state.width, state.height));
+      setW(Math.round(state.width * fit)); setH(Math.round(state.height * fit));
+    }
+  };
   const setScale = (k: number) => { setW(Math.min(MAX_EDGE, Math.round(state.width * k))); setH(Math.min(MAX_EDGE, Math.round(state.height * k))); };
 
   const run = async () => {
@@ -47,7 +72,12 @@ function ExportForm({ onClose }: { onClose: () => void }) {
     setWorking(true);
     try {
       const { generator, seed, params, width, height, layers, designName, printFinish } = useEditorStore.getState();
-      if (batch) {
+      if (animated) {
+        abort.current = new AbortController();
+        const { animation } = useEditorStore.getState();
+        const blob = await renderAnimation({ generator, params, seed, width: w, height: h, layers, filename, backgroundOnly, print: printFinish }, { ...(animation ?? DEFAULT_ANIMATION), duration, fps }, format as 'gif' | 'webm', setProgress, abort.current.signal);
+        downloadBlob(blob, `${filename || 'elaris-study'}.${extension}`);
+      } else if (batch) {
         const chosen = CANVAS_PRESETS.filter((preset) => sizes.includes(preset.name));
         const entries = [];
         for (const [index, preset] of chosen.entries()) {
@@ -62,24 +92,33 @@ function ExportForm({ onClose }: { onClose: () => void }) {
         const blob = await renderExport({ generator, params, seed, width: w, height: h, layers, format: format as 'png' | 'jpeg' | 'webp', quality, filename, backgroundOnly, print: printFinish }, setProgress);
         downloadBlob(blob, `${filename || 'elaris-study'}.${extension}`);
       }
-      toast(batch ? `Exported ${sizes.length} sizes` : isImage ? 'Exported' : 'Design file exported');
+      toast(animated ? 'Animation exported' : batch ? `Exported ${sizes.length} sizes` : isImage ? 'Exported' : 'Design file exported');
       onClose();
     } catch (cause) {
+      if (cause instanceof DOMException && cause.name === 'AbortError') return;
       setError(cause instanceof Error ? cause.message : 'Export failed. Try a smaller size.');
-    } finally { setWorking(false); }
+    } finally { setWorking(false); abort.current = null; }
   };
 
   return <div className="modal-body">
     <Segmented label="Mode" value={mode} options={MODES} onChange={(next) => { setMode(next); if (next === 'batch' && format === 'json') setFormat('png'); }} />
-    <Segmented label="Format" value={format} options={batch ? IMAGE_FORMATS : FORMATS} onChange={setFormat} />
+    <Segmented label="Format" value={format} options={batch ? STILL_FORMATS : FORMATS} onChange={chooseFormat} />
     {batch && <div className="batch-sizes" role="group" aria-label="Sizes">{CANVAS_PRESETS.map((preset) => <button type="button" key={preset.name} aria-pressed={sizes.includes(preset.name)} className={`chip ${sizes.includes(preset.name) ? 'on' : ''}`} onClick={() => setSizes((current) => current.includes(preset.name) ? current.filter((name) => name !== preset.name) : [...current, preset.name])}><span>{preset.name}</span><small>{preset.width}×{preset.height}</small></button>)}</div>}
+    {animated && <div className="export-motion">
+      <div className="field-pair">
+        <NumberField label="Loop" value={duration} min={ANIMATION_LIMITS.duration.min} max={ANIMATION_LIMITS.duration.max} suffix="s" onChange={setDuration} />
+        <NumberField label="Frame rate" value={fps} min={ANIMATION_LIMITS.fps.min} max={ANIMATION_LIMITS.fps.max} suffix="fps" onChange={(value) => setFps(Math.round(value))} />
+      </div>
+      <p className="field-hint">{frames} frames, looping seamlessly.{format === 'gif' ? ' GIFs get large with film grain; turn “Flickering grain” off in Motion for a smaller file.' : ''}</p>
+      {heavy && <p className="inline-error" role="status">This is a lot of frames at this size and may take a long time. Try a smaller size or a shorter loop.</p>}
+    </div>}
     {isImage && !batch && <>
       <div className="export-size-row">
         <NumberField label="Width" value={w} min={16} max={MAX_EDGE} suffix="px" onChange={setW} />
         <NumberField label="Height" value={h} min={16} max={MAX_EDGE} suffix="px" onChange={setH} />
       </div>
-      <div className="chips">{SCALES.map((k) => <button type="button" key={k} className={`chip ${w === Math.round(state.width * k) && h === Math.round(state.height * k) ? 'on' : ''}`} onClick={() => setScale(k)}>{k}×</button>)}</div>
-      {format !== 'png' && <SliderField label="Quality" value={quality} min={0.1} max={1} step={0.01} scale={100} suffix="%" onChange={setQuality} />}
+      {!animated && <div className="chips">{SCALES.map((k) => <button type="button" key={k} className={`chip ${w === Math.round(state.width * k) && h === Math.round(state.height * k) ? 'on' : ''}`} onClick={() => setScale(k)}>{k}×</button>)}</div>}
+      {format !== 'png' && !animated && <SliderField label="Quality" value={quality} min={0.1} max={1} step={0.01} scale={100} suffix="%" onChange={setQuality} />}
       <SwitchField label="Artwork only" hint="Leave out text, shapes and images" checked={backgroundOnly} onChange={setBackgroundOnly} />
     </>}
     {batch && <>
@@ -89,6 +128,6 @@ function ExportForm({ onClose }: { onClose: () => void }) {
     <label className="field row-field"><span className="row-label">Filename</span><span className="row-control filename"><input className="text-input" aria-label="Filename" value={filename} onChange={(event) => setFilename(event.target.value)} /><small>{batch ? '.zip' : `.${extension}`}</small></span></label>
     {working && isImage && <div className="progress" role="progressbar" aria-valuenow={Math.round(progress * 100)}><span style={{ width: `${Math.max(3, progress * 100)}%` }} /></div>}
     {error && <p className="inline-error" role="alert">{error}</p>}
-    <footer className="modal-foot"><Button variant="ghost" onClick={onClose} disabled={working}>Cancel</Button><Button variant="primary" onClick={() => void run()} disabled={working || (batch && !sizes.length)}>{batch ? <Layers size={14} /> : <Download size={14} />}{working ? 'Rendering…' : batch ? `Export ${sizes.length || ''} sizes` : 'Export file'}</Button></footer>
+    <footer className="modal-foot"><Button variant="ghost" onClick={() => (working ? abort.current?.abort() : onClose())}>Cancel</Button><Button variant="primary" onClick={() => void run()} disabled={working || (batch && !sizes.length)}>{batch ? <Layers size={14} /> : <Download size={14} />}{working ? `Rendering ${Math.round(progress * 100)}%` : batch ? `Export ${sizes.length || ''} sizes` : animated ? 'Export animation' : 'Export file'}</Button></footer>
   </div>;
 }

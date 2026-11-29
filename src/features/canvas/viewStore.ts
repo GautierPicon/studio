@@ -15,11 +15,13 @@ interface ViewState {
   fullPreview: boolean;
   showGrid: boolean;
   snap: boolean;
+  /** Whether the preview is playing its motion loop. */
+  playing: boolean;
   /** 1 = artboard fitted to the viewport. */
   zoom: number;
   /** Offset of the artboard from the viewport centre, in screen px. */
   pan: Pan;
-  set: (patch: Partial<Pick<ViewState, 'rendering' | 'fullPreview' | 'showGrid' | 'snap'>>) => void;
+  set: (patch: Partial<Pick<ViewState, 'rendering' | 'fullPreview' | 'showGrid' | 'snap' | 'playing'>>) => void;
   setPan: (pan: Pan) => void;
   /** Zoom to `next`, keeping the point `anchor` (px from the viewport centre) fixed on screen. */
   zoomTo: (next: number, anchor?: Pan) => void;
@@ -34,6 +36,7 @@ export const useView = create<ViewState>((set, get) => ({
   fullPreview: false,
   showGrid: false,
   snap: false,
+  playing: false,
   zoom: 1,
   pan: { x: 0, y: 0 },
   set: (patch) => set(patch),

@@ -162,3 +162,4 @@ textarea.text-input { height: auto; padding: 8px; resize: vertical; line-height:
 .batch-sizes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; max-height: 200px; overflow-y: auto; }
 .batch-sizes .chip { display: flex; flex-direction: column; align-items: flex-start; height: auto; padding: 5px 8px; text-align: left; }
 .batch-sizes .chip small { color: var(--text-faint, var(--text-dim)); font-size: var(--text-xs); }
+.field-hint { margin: -4px 0 2px; color: var(--text-faint); font-size: var(--text-xs); line-height: 1.4; }

@@ -8,6 +8,7 @@ import type { DesignLayer } from '../../types/design';
 import { GradientEditor } from './GradientEditor';
 import { GroupedParameters, type ParamAccess } from './GroupedParameters';
 import { AppearanceSection, TransformSection } from './LayerInspector';
+import { MotionPanel } from './MotionPanel';
 import { PrintFinishPanel } from './PrintFinishPanel';
 
 const NO_PAPER = 'none';
@@ -46,6 +47,7 @@ export function GeneratorInspector({ artwork }: { artwork?: DesignLayer }) {
         <SelectField label="Stock" value={paperLayer?.source ?? NO_PAPER} options={STOCKS} onChange={(value) => setPaperBackground(value === NO_PAPER ? null : value)} />
         {paperLayer && <Button onClick={() => selectLayer(paperLayer.id)}>Edit every paper setting</Button>}
       </Section>}
+      <MotionPanel />
       <PrintFinishPanel />
       {artwork && <>
         <TransformSection layer={artwork} defaultOpen={false} />
