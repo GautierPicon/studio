@@ -41,6 +41,17 @@ Paper (`src/core/shaders/paper.ts`) is a blank procedural stock: pigment drift, 
 
 Rendering limitations: fibres are limited to a 3×3 neighbour search, so fibres longer than about one cell are clipped; very large exports are slow on software GL (4K takes tens of seconds under SwiftShader); the strong tooth/relief settings drift towards a rough-cast look; Lunar still uses its own paper, which has not been migrated.
 
+## Timeline and keyframes
+
+Press **T** (or the timeline button on the canvas toolbar) to open the timeline. It is where motion is authored; the **Motion** panel keeps the ambient, looping movement (Drift, Flow, grain) that runs underneath.
+
+- **Keyframes.** Click ◆ beside a value to pin it at the playhead, or double-click a track. Drag a keyframe to retime it (it snaps to frames; hold Alt to move freely). Layers can keyframe position, scale, rotation and opacity; the artwork can also keyframe any slider parameter of its generator (**+ Parameter**), so the shader's own light, glow or distortion can move on a timeline.
+- **Auto-keying.** Once a value has keyframes, editing it (in the inspector, or dragging the layer on the canvas) keyframes it at the playhead instead of changing its resting value. Fields show the value at the playhead.
+- **Easing** (`src/core/animation/easing.ts`). Each keyframe's easing shapes the move *into the next keyframe*. There are about 40 curves (Linear, Ease, Ease in / out / in out, Slow in slow out, Fast out slow in, then Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic and Bounce in each direction, Anticipate, Smoother step and Hold) plus a draggable custom cubic Bézier. Curves are stored as plain strings (`cubic-out`, `bezier(0.2,0,0.4,1.2)`), so they save as JSON.
+- **Animate in / out.** The two menus in the timeline header write ordinary keyframes (Fade, Slide ×4, Scale, Pop, Spin, Drop), with a length and delay, onto the selected layers. They can be retimed, re-eased or deleted afterwards; an "in" and an "out" can share a track.
+- **Loop or play once.** The repeat button (or **Loop** in Motion) chooses between a timeline whose last frame flows into its first, and one that plays once and holds its final state. A GIF made from a play-once timeline does not repeat.
+- **Export.** GIF, MP4 and WebM render each frame at its own time through the same pipeline as stills. A still export shows the frame at the playhead (the first frame when the timeline is closed). Keyframes are saved with the design.
+
 ## Deploying
 
 Studio is a static site: `npm run build` writes everything to `dist/`, with no server, database or environment variables. Designs, presets and autosave live in the visitor's browser (IndexedDB and local storage); share links carry the design in the URL fragment, so nothing is ever uploaded.

@@ -198,3 +198,65 @@ test('exports a looping GIF', async ({ page }) => {
   expect(bytes.subarray(0, 6).toString()).toBe('GIF89a');
   expect(bytes.length).toBeGreaterThan(1000);
 });
+
+test('keyframes a layer in the timeline, eases it, and removes the keyframe with undo', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Layers' }).click();
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.keyboard.press('t');
+  await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible();
+  await expect(page.locator('.tl-row .tl-label')).toHaveText(['Position X', 'Position Y', 'Scale', 'Rotation', 'Opacity']);
+
+  const row = page.locator('.tl-row', { hasText: 'Position X' });
+  await page.getByRole('button', { name: 'Add Position X keyframe' }).click();
+  const ruler = (await page.locator('.tl-ruler .tl-track').boundingBox())!;
+  await page.mouse.click(ruler.x + ruler.width * 0.5, ruler.y + 10);
+  await expect(page.locator('.tl-time')).toContainText('4.00s');
+  // editing a keyframed value at the playhead keyframes it there instead of moving the resting value
+  await page.getByLabel('Position X value').fill('20');
+  await page.getByLabel('Position X value').blur();
+  await expect(row.locator('.tl-kf')).toHaveCount(2);
+
+  await row.locator('.tl-kf').first().click();
+  await page.getByRole('button', { name: /^Easing:/ }).click();
+  await page.getByRole('option', { name: 'Bounce · Ease out' }).click();
+  await expect(page.getByRole('button', { name: /^Easing:/ })).toHaveAttribute('aria-label', 'Easing: Bounce · Ease out');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.keyboard.press('Delete');
+  await expect(row.locator('.tl-kf')).toHaveCount(1);
+  await expect(page.locator('.layer')).toHaveCount(2);   // the layer itself was not deleted
+  await page.keyboard.press('Meta+z');
+  await expect(row.locator('.tl-kf')).toHaveCount(2);
+});
+
+test('animate in hides a layer at the start of the timeline and shows it once the move is done', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Layers' }).click();
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.keyboard.press('t');
+  await page.getByRole('button', { name: 'Animate in' }).click();
+  await page.getByRole('menuitem', { name: 'Fade' }).click();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.locator('.tl-row', { hasText: 'Opacity' }).locator('.tl-kf')).toHaveCount(2);
+
+  const visibleTextPixels = () => page.locator('.artwork-overlay').evaluate((canvas) => {
+    const element = canvas as HTMLCanvasElement;
+    const data = element.getContext('2d')!.getImageData(Math.floor(element.width * 0.3), Math.floor(element.height * 0.45), Math.floor(element.width * 0.4), Math.floor(element.height * 0.1)).data;
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200 && data[i] > 200 && data[i + 1] > 200) count++;
+    return count;
+  });
+  const ruler = (await page.locator('.tl-ruler .tl-track').boundingBox())!;
+  await page.mouse.click(ruler.x + 1, ruler.y + 10);
+  await expect.poll(visibleTextPixels).toBe(0);
+  await page.mouse.click(ruler.x + ruler.width * 0.5, ruler.y + 10);
+  await expect.poll(visibleTextPixels).toBeGreaterThan(200);
+});
+
+test('keyframes a generator parameter on the artwork', async ({ page }) => {
+  await page.keyboard.press('t');
+  await page.getByRole('button', { name: 'Animate a parameter' }).click();
+  await page.getByRole('menuitem').first().click();
+  await expect(page.locator('.tl-section', { hasText: 'Generator parameters' })).toBeVisible();
+  await expect(page.locator('.tl-row.keyed')).toHaveCount(1);
+});

@@ -139,3 +139,18 @@ describe('WebM muxing', () => {
     expect(blob.type).toBe('video/webm');
   });
 });
+
+describe('GIF looping', () => {
+  const hasLoopExtension = async (loop: boolean) => {
+    const { GifEncoder } = await import('../core/export/gif');
+    const palette = new Uint8Array(768);
+    const encoder = new GifEncoder(2, 2, palette, 100, loop);
+    encoder.addFrame(new Uint8ClampedArray(16).fill(255));
+    const bytes = new Uint8Array(await encoder.finish().arrayBuffer());
+    return new TextDecoder('latin1').decode(bytes).includes('NETSCAPE2.0');
+  };
+  it('repeats forever when looping, and plays once when not', async () => {
+    expect(await hasLoopExtension(true)).toBe(true);
+    expect(await hasLoopExtension(false)).toBe(false);
+  });
+});
