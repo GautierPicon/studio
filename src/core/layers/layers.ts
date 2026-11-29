@@ -23,7 +23,7 @@ export const SHAPES: { id: ShapeKind; label: string }[] = [
 ];
 
 const NAMES: Record<DesignLayer['kind'], string> = {
-  text: 'Text', solid: 'Fill', shape: 'Shape', texture: 'Texture', logo: 'Logo', image: 'Image', artwork: 'Artwork',
+  text: 'Text', solid: 'Fill', shape: 'Shape', texture: 'Texture', logo: 'Logo', image: 'Image', artwork: 'Artwork', group: 'Group',
 };
 
 export function createLayer(id: string, kind: DesignLayer['kind'], source?: string): DesignLayer {

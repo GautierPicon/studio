@@ -1,6 +1,7 @@
 import { GENERATOR_BY_ID, mergePreset } from '../generators';
 import { ArtworkRenderer, renderThumbnail } from '../renderer/renderer';
 import { printShaderParams, printStockSeed, type PrintFinish } from '../print/printFinish';
+import { maskSourceIds } from '../layers/tree';
 import type { DesignLayer, GeneratorId, ParameterValues } from '../../types/design';
 
 export interface ExportConfig {
@@ -132,6 +133,126 @@ export function drawShape(context: CanvasRenderingContext2D, layer: DesignLayer,
   }
 }
 
+interface DrawEnv {
+  width: number;
+  height: number;
+  scale: number;
+  layers: DesignLayer[];
+  includeText: boolean;
+  artworkCanvas?: HTMLCanvasElement;
+  paperFor?: PaperLookup;
+  masks: Set<string>;
+}
+
+const newCanvas = (env: DrawEnv) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = env.width;
+  canvas.height = env.height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('The browser could not allocate a compositing layer.');
+  return { canvas, context };
+};
+
+/** Draws one layer's own content, transformed, with no opacity or blend applied. */
+function drawContent(context: CanvasRenderingContext2D, layer: DesignLayer, env: DrawEnv): void {
+  const { width, height, scale, artworkCanvas, paperFor } = env;
+  context.save();
+  context.translate(layer.x * width, layer.y * height);
+  context.rotate(layer.rotation * Math.PI / 180);
+  context.scale(layer.scale, layer.scale);
+  if (layer.kind === 'artwork' && artworkCanvas) {
+    context.drawImage(artworkCanvas, -width / 2, -height / 2, width, height);
+  } else if (isPaperLayer(layer)) {
+    const paper = paperFor?.(layer, width, height);
+    if (paper) context.drawImage(paper, -width / 2, -height / 2, width, height);
+  } else if (layer.kind === 'solid') {
+    context.fillStyle = layer.color ?? '#000000';
+    context.fillRect(-width * 1.5, -height * 1.5, width * 3, height * 3);
+  } else if (layer.kind === 'shape') {
+    drawShape(context, layer, width, height);
+  } else if (layer.kind === 'text') {
+    const fontSize = Math.max(1, (layer.fontSize ?? 120) * scale);
+    context.fillStyle = layer.color ?? '#ffffff';
+    context.textAlign = layer.align ?? 'center';
+    context.textBaseline = 'middle';
+    context.font = `${layer.fontWeight ?? 500} ${fontSize}px ${layer.fontFamily ?? 'sans-serif'}`;
+    if ('letterSpacing' in context) context.letterSpacing = `${(layer.letterSpacing ?? 0) * scale}px`;
+    const lines = (layer.content ?? '').split('\n');
+    const lineHeight = fontSize * (layer.lineHeight ?? 1.16);
+    const startY = -((lines.length - 1) * lineHeight) / 2;
+    lines.forEach((line, index) => context.fillText(line, 0, startY + index * lineHeight));
+  } else if ((layer.kind === 'image' || layer.kind === 'logo') && layer.source) {
+    const image = getLayerImage(layer.source);
+    if (image.complete && image.naturalWidth > 0) {
+      const maxSize = Math.min(width, height) * 0.54;
+      const ratio = Math.min(maxSize / image.naturalWidth, maxSize / image.naturalHeight);
+      const imageWidth = image.naturalWidth * ratio;
+      const imageHeight = image.naturalHeight * ratio;
+      context.drawImage(image, -imageWidth / 2, -imageHeight / 2, imageWidth, imageHeight);
+    }
+  }
+  context.restore();
+}
+
+/** A layer's content as it would be painted before opacity / blend: groups composite their children. */
+function drawBody(context: CanvasRenderingContext2D, layer: DesignLayer, env: DrawEnv): void {
+  if (layer.kind === 'group') drawList(context, env.layers.filter((child) => child.parentId === layer.id), env);
+  else drawContent(context, layer, env);
+}
+
+const isDrawable = (layer: DesignLayer, env: DrawEnv) => layer.visible && !(layer.kind === 'text' && !env.includeText) && !env.masks.has(layer.id);
+
+/**
+ * Paints siblings bottom to top. A layer followed by `clip` layers is drawn with them clipped to its shape;
+ * groups and masked layers are composited on their own canvas first, then placed with their opacity and blend mode.
+ */
+function drawList(context: CanvasRenderingContext2D, list: DesignLayer[], env: DrawEnv): void {
+  for (let index = 0; index < list.length; index++) {
+    const layer = list[index];
+    const clips: DesignLayer[] = [];
+    while (list[index + 1]?.clip) clips.push(list[++index]);
+    if (!isDrawable(layer, env)) continue;
+    const mask = layer.maskId ? env.layers.find((item) => item.id === layer.maskId) : undefined;
+    const activeClips = clips.filter((clip) => isDrawable(clip, env));
+    if (layer.kind !== 'group' && !mask && !activeClips.length) {
+      context.save();
+      context.globalAlpha = Math.max(0, Math.min(1, layer.opacity));
+      context.globalCompositeOperation = blendModes[layer.blendMode];
+      drawContent(context, layer, env);
+      context.restore();
+      continue;
+    }
+    const surface = newCanvas(env);
+    drawBody(surface.context, layer, env);
+    if (activeClips.length) {
+      const shape = newCanvas(env);
+      shape.context.drawImage(surface.canvas, 0, 0);
+      for (const clip of activeClips) {
+        const piece = newCanvas(env);
+        drawBody(piece.context, clip, env);
+        piece.context.globalCompositeOperation = 'destination-in';
+        piece.context.drawImage(shape.canvas, 0, 0);
+        surface.context.save();
+        surface.context.globalAlpha = Math.max(0, Math.min(1, clip.opacity));
+        surface.context.globalCompositeOperation = blendModes[clip.blendMode];
+        surface.context.drawImage(piece.canvas, 0, 0);
+        surface.context.restore();
+      }
+    }
+    if (mask) {
+      const stencil = newCanvas(env);
+      drawBody(stencil.context, mask, env);
+      surface.context.globalCompositeOperation = layer.maskInvert ? 'destination-out' : 'destination-in';
+      surface.context.drawImage(stencil.canvas, 0, 0);
+    }
+    context.save();
+    context.globalAlpha = Math.max(0, Math.min(1, layer.opacity));
+    context.globalCompositeOperation = blendModes[layer.blendMode];
+    context.drawImage(surface.canvas, 0, 0);
+    context.restore();
+  }
+}
+
 export function drawDesignLayers(
   context: CanvasRenderingContext2D,
   width: number,
@@ -143,48 +264,10 @@ export function drawDesignLayers(
   artworkCanvas?: HTMLCanvasElement,
   paperFor?: PaperLookup,
 ): void {
-  const scale = Math.min(width / designWidth, height / designHeight);
-  for (const layer of layers) {
-    if (!layer.visible || (layer.kind === 'text' && !includeText)) continue;
-    context.save();
-    context.globalAlpha = Math.max(0, Math.min(1, layer.opacity));
-    context.globalCompositeOperation = blendModes[layer.blendMode];
-    context.translate(layer.x * width, layer.y * height);
-    context.rotate(layer.rotation * Math.PI / 180);
-    context.scale(layer.scale, layer.scale);
-    if (layer.kind === 'artwork' && artworkCanvas) {
-      context.drawImage(artworkCanvas, -width / 2, -height / 2, width, height);
-    } else if (isPaperLayer(layer)) {
-      const paper = paperFor?.(layer, width, height);
-      if (paper) context.drawImage(paper, -width / 2, -height / 2, width, height);
-    } else if (layer.kind === 'solid') {
-      context.fillStyle = layer.color ?? '#000000';
-      context.fillRect(-width * 1.5, -height * 1.5, width * 3, height * 3);
-    } else if (layer.kind === 'shape') {
-      drawShape(context, layer, width, height);
-    } else if (layer.kind === 'text') {
-      const fontSize = Math.max(1, (layer.fontSize ?? 120) * scale);
-      context.fillStyle = layer.color ?? '#ffffff';
-      context.textAlign = layer.align ?? 'center';
-      context.textBaseline = 'middle';
-      context.font = `${layer.fontWeight ?? 500} ${fontSize}px ${layer.fontFamily ?? 'sans-serif'}`;
-      if ('letterSpacing' in context) context.letterSpacing = `${(layer.letterSpacing ?? 0) * scale}px`;
-      const lines = (layer.content ?? '').split('\n');
-      const lineHeight = fontSize * (layer.lineHeight ?? 1.16);
-      const startY = -((lines.length - 1) * lineHeight) / 2;
-      lines.forEach((line, index) => context.fillText(line, 0, startY + index * lineHeight));
-    } else if ((layer.kind === 'image' || layer.kind === 'logo') && layer.source) {
-      const image = getLayerImage(layer.source);
-      if (image.complete && image.naturalWidth > 0) {
-        const maxSize = Math.min(width, height) * 0.54;
-        const ratio = Math.min(maxSize / image.naturalWidth, maxSize / image.naturalHeight);
-        const imageWidth = image.naturalWidth * ratio;
-        const imageHeight = image.naturalHeight * ratio;
-        context.drawImage(image, -imageWidth / 2, -imageHeight / 2, imageWidth, imageHeight);
-      }
-    }
-    context.restore();
-  }
+  const ids = new Set(layers.map((layer) => layer.id));
+  const env: DrawEnv = { width, height, scale: Math.min(width / designWidth, height / designHeight), layers, includeText, artworkCanvas, paperFor, masks: maskSourceIds(layers) };
+  // top level = layers with no (known) parent
+  drawList(context, layers.filter((layer) => !layer.parentId || !ids.has(layer.parentId)), env);
 }
 
 function toBlob(canvas: HTMLCanvasElement, mime: string, quality: number): Promise<Blob> {

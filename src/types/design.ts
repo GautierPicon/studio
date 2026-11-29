@@ -27,7 +27,7 @@ export interface PresetDefinition {
   favorite?: boolean;
 }
 
-export type LayerKind = 'artwork' | 'text' | 'solid' | 'shape' | 'texture' | 'image' | 'logo';
+export type LayerKind = 'artwork' | 'text' | 'solid' | 'shape' | 'texture' | 'image' | 'logo' | 'group';
 export type ShapeKind = 'circle' | 'square' | 'rounded' | 'ring' | 'triangle' | 'line';
 export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'soft-light' | 'hard-light' | 'darken' | 'lighten' | 'difference';
 
@@ -59,6 +59,13 @@ export interface DesignLayer {
   /** Paper layers: overrides on top of the stock named by `source`, and the stock's grain seed. */
   params?: ParameterValues;
   seed?: number;
+  /** Group this layer belongs to. Groups composite their children, then apply their own opacity and blend mode. */
+  parentId?: string;
+  /** Clip this layer to the shape of the nearest non-clipped layer below it. */
+  clip?: boolean;
+  /** Layer whose alpha masks this one. A layer used as a mask is not drawn on its own. */
+  maskId?: string;
+  maskInvert?: boolean;
 }
 
 export interface DesignDocument {

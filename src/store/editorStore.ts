@@ -3,6 +3,7 @@ import { isPaperLayer } from '../core/export/exportArtwork';
 import { createDefaultParams, GENERATOR_BY_ID, mergePreset } from '../core/generators';
 import type { PrintFinish } from '../core/print/printFinish';
 import { createLayer } from '../core/layers/layers';
+import { ancestorsOf, withDescendants } from '../core/layers/tree';
 import { createRng, randomSeed, stableSeed } from '../core/random/prng';
 import type { EditorSection, GeneratorId, ParameterValues, PresetDefinition, DesignLayer } from '../types/design';
 
@@ -51,6 +52,10 @@ interface EditorState extends Snapshot {
   deleteLayers: (ids: string[]) => void;
   /** Moves a layer next to another one; `above` puts it in front. */
   reorderLayer: (id: string, targetId: string, above: boolean) => void;
+  /** Wraps the layers in a new group placed where the topmost one was. */
+  groupLayers: (ids: string[]) => void;
+  /** Dissolves a group, handing its children to the group's parent. */
+  ungroup: (groupId: string) => void;
   /** Inserts copies of the given layers (new ids, nudged by `offset`) above the current selection and selects them. */
   insertLayers: (layers: DesignLayer[], offset?: number) => void;
   moveLayer: (id: string, direction: -1 | 1) => void;
@@ -85,6 +90,12 @@ const initial: Snapshot = {
   layers: [initialLayer],
   printFinish: null,
 };
+
+/** Removes layers and their descendants, and clears masks that pointed at anything removed. */
+function withoutLayers(layers: DesignLayer[], ids: string[]): DesignLayer[] {
+  const gone = new Set(withDescendants(layers, ids));
+  return layers.filter((layer) => !gone.has(layer.id)).map((layer) => (layer.maskId && gone.has(layer.maskId) ? { ...layer, maskId: undefined, maskInvert: undefined } : layer));
+}
 
 function id(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `layer-${Date.now().toString(36)}`;
@@ -212,21 +223,55 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const rest = get().layers.filter((layer) => layer.id !== layerId);
       const index = rest.findIndex((layer) => layer.id === targetId);
       if (index < 0) return;
-      rest.splice(index + (above ? 1 : 0), 0, moving);
+      const target = rest[index];
+      // dropping beside a layer adopts its group; a group can't be dropped into itself
+      const parentId = ancestorsOf(get().layers, target).some((group) => group.id === layerId) ? moving.parentId : target.parentId;
+      rest.splice(index + (above ? 1 : 0), 0, { ...moving, parentId });
       commit({ layers: rest });
     },
     insertLayers: (source, offset = 0) => {
       if (!source.length) return;
-      const copies = source.map((layer) => ({ ...layer, id: id(), x: Math.min(1, layer.x + offset), y: Math.min(1, layer.y + offset) }));
       const layers = get().layers;
+      const renamed = new Map(source.map((layer) => [layer.id, id()]));
+      const exists = (target?: string) => (target ? layers.some((layer) => layer.id === target) : false);
+      // links inside the copied set follow the copies; links to layers that still exist are kept
+      const copies = source.map((layer) => ({
+        ...layer, id: renamed.get(layer.id)!, x: Math.min(1, layer.x + offset), y: Math.min(1, layer.y + offset),
+        parentId: layer.parentId && renamed.has(layer.parentId) ? renamed.get(layer.parentId) : exists(layer.parentId) ? layer.parentId : undefined,
+        maskId: layer.maskId && renamed.has(layer.maskId) ? renamed.get(layer.maskId) : exists(layer.maskId) ? layer.maskId : undefined,
+      }));
       const anchor = Math.max(-1, ...get().selectedLayerIds.map((selected) => layers.findIndex((layer) => layer.id === selected)));
       const next = [...layers];
       next.splice(anchor < 0 ? next.length : anchor + 1, 0, ...copies);
       commit({ layers: next });
       set({ selectedLayerId: copies[copies.length - 1].id, selectedLayerIds: copies.map((layer) => layer.id), sidebarPanel: 'layers' });
     },
+    groupLayers: (ids) => {
+      const layers = get().layers;
+      const members = layers.filter((layer) => ids.includes(layer.id) && layer.kind !== 'artwork' && !isPaperLayer(layer));
+      if (!members.length) return;
+      const top = members[members.length - 1];
+      const group: DesignLayer = { ...createLayer(id(), 'group'), parentId: top.parentId };
+      const memberIds = new Set(members.map((layer) => layer.id));
+      // members already inside a selected group stay there; only the outermost ones move into the new group
+      const next = layers.flatMap((layer) => {
+        if (layer.id === top.id) return [{ ...layer, parentId: group.id }, group];
+        if (memberIds.has(layer.id) && !ancestorsOf(layers, layer).some((ancestor) => memberIds.has(ancestor.id))) return [{ ...layer, parentId: group.id }];
+        return [layer];
+      });
+      commit({ layers: next });
+      set({ selectedLayerId: group.id, selectedLayerIds: [group.id] });
+    },
+    ungroup: (groupId) => {
+      const layers = get().layers;
+      const group = layers.find((layer) => layer.id === groupId && layer.kind === 'group');
+      if (!group) return;
+      const children = layers.filter((layer) => layer.parentId === groupId);
+      commit({ layers: layers.filter((layer) => layer.id !== groupId).map((layer) => (layer.parentId === groupId ? { ...layer, parentId: group.parentId } : layer)) });
+      set({ selectedLayerIds: children.map((layer) => layer.id), selectedLayerId: children[children.length - 1]?.id ?? '' });
+    },
     deleteLayers: (ids) => {
-      const layers = get().layers.filter((layer) => !ids.includes(layer.id));
+      const layers = withoutLayers(get().layers, ids);
       if (!layers.length) return;
       commit({ layers });
       set({ selectedLayerId: layers[layers.length - 1].id, selectedLayerIds: [layers[layers.length - 1].id] });
@@ -240,7 +285,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       commit({ layers });
     },
     deleteLayer: (layerId) => {
-      const layers = get().layers.filter((layer) => layer.id !== layerId);
+      const layers = withoutLayers(get().layers, [layerId]);
       if (!layers.length) return;
       commit({ layers });
       if (get().selectedLayerId === layerId) set({ selectedLayerId: layers[layers.length - 1].id, selectedLayerIds: [layers[layers.length - 1].id] });
