@@ -19,6 +19,26 @@ export interface ExportConfig {
   eclipseTreatment?: number;
   /** Print Finish applied to the composition (or just the artwork layer). Never mutates the design. */
   print?: PrintFinish | null;
+  /** One frame of an animation: the loop position, whole-picture motion and grain offset. `params` should already be animated. */
+  frame?: { phase: number; motion: { style: number; amount: number }; grainShift: [number, number] };
+}
+
+/**
+ * GPU contexts and rendered substrates shared across the frames of one animated export, so a
+ * 200-frame render compiles its shaders once instead of 200 times.
+ */
+export class ExportSession {
+  private artworkRenderer?: ArtworkRenderer;
+  private printRenderer?: ArtworkRenderer;
+  readonly papers = new Map<string, ImageBitmap>();
+  get renderer() { return this.artworkRenderer ??= new ArtworkRenderer(document.createElement('canvas')); }
+  get print() { return this.printRenderer ??= new ArtworkRenderer(document.createElement('canvas')); }
+  dispose() {
+    this.artworkRenderer?.dispose();
+    this.printRenderer?.dispose();
+    this.papers.forEach((bitmap) => bitmap.close());
+    this.papers.clear();
+  }
 }
 
 export interface ExportTile { x: number; y: number; width: number; height: number; }
@@ -276,7 +296,23 @@ function toBlob(canvas: HTMLCanvasElement, mime: string, quality: number): Promi
   });
 }
 
+const mimeFor = (format: ExportConfig['format']) => (format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png');
+
 export async function renderExport(config: ExportConfig, onProgress?: (progress: number) => void): Promise<Blob> {
+  return toBlob(await renderComposite(config, onProgress), mimeFor(config.format), config.quality);
+}
+
+/** Renders the full composition (artwork, Print Finish, layers) to a canvas. Pass a session to reuse GPU state across frames. */
+export async function renderComposite(config: ExportConfig, onProgress?: (progress: number) => void, shared?: ExportSession): Promise<HTMLCanvasElement> {
+  const session = shared ?? new ExportSession();
+  try {
+    return await composite(config, session, onProgress);
+  } finally {
+    if (!shared) session.dispose();
+  }
+}
+
+async function composite(config: ExportConfig, session: ExportSession, onProgress?: (progress: number) => void): Promise<HTMLCanvasElement> {
   const output = document.createElement('canvas');
   output.width = config.width;
   output.height = config.height;
@@ -291,29 +327,21 @@ export async function renderExport(config: ExportConfig, onProgress?: (progress:
   generatedArtwork.height = config.height;
   const artworkContext = generatedArtwork.getContext('2d');
   if (!artworkContext) throw new Error('The browser could not allocate the artwork layer.');
-  const glCanvas = document.createElement('canvas');
-  const renderer = new ArtworkRenderer(glCanvas);
-  const tileEdge = Math.min(renderer.maxTextureSize, 2048);
-  const tiles = createTilePlan(config.width, config.height, tileEdge);
-  try {
-    for (const [index, tile] of tiles.entries()) {
-        const { x, y, width: tileWidth, height: tileHeight } = tile;
-        renderer.render({
-          generator: config.generator, params: config.params, seed: config.seed,
-          eclipsePass: config.eclipsePass,
-          eclipseTreatment: config.eclipseTreatment,
-          width: tileWidth, height: tileHeight, fullWidth: config.width, fullHeight: config.height,
-          origin: [x / config.width, y / config.height], tileSize: [tileWidth / config.width, tileHeight / config.height],
-        });
-        const pixels = renderer.readPixels();
-        artworkContext.putImageData(new ImageData(pixels, tileWidth, tileHeight), x, y);
-        onProgress?.((index + 1) / tiles.length);
-    }
-  } catch (error) {
-    renderer.dispose();
-    throw error;
+  const renderer = session.renderer;
+  const tiles = createTilePlan(config.width, config.height, Math.min(renderer.maxTextureSize, 2048));
+  for (const [index, tile] of tiles.entries()) {
+    const { x, y, width: tileWidth, height: tileHeight } = tile;
+    renderer.render({
+      generator: config.generator, params: config.params, seed: config.seed,
+      eclipsePass: config.eclipsePass,
+      eclipseTreatment: config.eclipseTreatment,
+      ...(config.frame ?? {}),
+      width: tileWidth, height: tileHeight, fullWidth: config.width, fullHeight: config.height,
+      origin: [x / config.width, y / config.height], tileSize: [tileWidth / config.width, tileHeight / config.height],
+    });
+    artworkContext.putImageData(new ImageData(renderer.readPixels(), tileWidth, tileHeight), x, y);
+    onProgress?.((index + 1) / tiles.length);
   }
-  renderer.dispose();
   await document.fonts?.ready;
   await waitForLayerAssets(config.layers);
   const compositionLayers = config.backgroundOnly ? config.layers.filter((layer) => layer.kind === 'artwork') : config.layers;
@@ -327,38 +355,31 @@ export async function renderExport(config: ExportConfig, onProgress?: (progress:
     const flatContext = flat.getContext('2d');
     if (!flatContext) throw new Error('The browser could not allocate the print source.');
     drawDesignLayers(flatContext, config.width, config.height, config.width, config.height, printed, true, generatedArtwork);
-    const printRenderer = new ArtworkRenderer(document.createElement('canvas'));
-    try {
-      printRenderer.setArtwork(flat);
-      const shaderParams = printShaderParams(config.print);
-      const printTiles = createTilePlan(config.width, config.height, Math.min(printRenderer.maxTextureSize, 2048));
-      for (const tile of printTiles) {
-        printRenderer.render({
-          generator: 'paper', params: shaderParams, seed: printStockSeed(config.print), print: true,
-          width: tile.width, height: tile.height, fullWidth: config.width, fullHeight: config.height,
-          origin: [tile.x / config.width, tile.y / config.height], tileSize: [tile.width / config.width, tile.height / config.height],
-        });
-        context.putImageData(new ImageData(printRenderer.readPixels(), tile.width, tile.height), tile.x, tile.y);
-      }
-    } finally {
-      printRenderer.dispose();
+    const printRenderer = session.print;
+    printRenderer.setArtwork(flat);
+    const shaderParams = printShaderParams(config.print);
+    for (const tile of createTilePlan(config.width, config.height, Math.min(printRenderer.maxTextureSize, 2048))) {
+      printRenderer.render({
+        generator: 'paper', params: shaderParams, seed: printStockSeed(config.print), print: true,
+        width: tile.width, height: tile.height, fullWidth: config.width, fullHeight: config.height,
+        origin: [tile.x / config.width, tile.y / config.height], tileSize: [tile.width / config.width, tile.height / config.height],
+      });
+      context.putImageData(new ImageData(printRenderer.readPixels(), tile.width, tile.height), tile.x, tile.y);
     }
     drawDesignLayers(context, config.width, config.height, config.width, config.height, rest, true, generatedArtwork);
-    const printMime = config.format === 'jpeg' ? 'image/jpeg' : config.format === 'webp' ? 'image/webp' : 'image/png';
-    return toBlob(output, printMime, config.quality);
+    return output;
   }
-  // Paper substrates go through this same tiled export path, then composite beneath the artwork.
-  const papers = new Map<string, ImageBitmap>();
+  // Paper substrates go through this same tiled export path, then composite beneath the artwork. They never move, so a session keeps them.
   for (const layer of compositionLayers.filter((item) => item.visible && isPaperLayer(item))) {
     const spec = paperSpec(layer);
-    if (!spec) continue;
+    const key = `${layer.id}:${layer.source}:${layer.seed ?? ''}:${JSON.stringify(layer.params ?? {})}:${config.width}x${config.height}`;
+    if (!spec || session.papers.has(key)) continue;
     const blob = await renderExport({ generator: 'paper', params: spec.params, seed: spec.seed, width: config.width, height: config.height, layers: [{ ...layer, kind: 'artwork', blendMode: 'normal', opacity: 1, x: 0.5, y: 0.5, scale: 1, rotation: 0 }], format: 'png', quality: 1, filename: 'paper.png', backgroundOnly: false });
-    papers.set(layer.id, await createImageBitmap(blob));
+    session.papers.set(key, await createImageBitmap(blob));
   }
-  drawDesignLayers(context, config.width, config.height, config.width, config.height, compositionLayers, true, generatedArtwork, (layer) => papers.get(layer.id));
-  papers.forEach((bitmap) => bitmap.close());
-  const mime = config.format === 'jpeg' ? 'image/jpeg' : config.format === 'webp' ? 'image/webp' : 'image/png';
-  return toBlob(output, mime, config.quality);
+  const paperFor = (layer: DesignLayer) => session.papers.get(`${layer.id}:${layer.source}:${layer.seed ?? ''}:${JSON.stringify(layer.params ?? {})}:${config.width}x${config.height}`);
+  drawDesignLayers(context, config.width, config.height, config.width, config.height, compositionLayers, true, generatedArtwork, paperFor);
+  return output;
 }
 
 export function downloadBlob(blob: Blob, filename: string): void {
