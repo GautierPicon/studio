@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { drawDesignLayers, isPaperLayer, previewPaperLookup, renderPrintPreview, splitPrintLayers } from '../../core/export/exportArtwork';
+import { isEffectivelyLocked, isEffectivelyVisible, leafLayers, maskSourceIds } from '../../core/layers/tree';
 import { GENERATOR_BY_ID } from '../../core/generators';
 import { ArtworkRenderer } from '../../core/renderer/renderer';
 import { useEditorStore } from '../../store/editorStore';
@@ -54,13 +55,13 @@ function outlineBox(layer: DesignLayer, display: { width: number; height: number
 }
 
 /** Layers that can be picked by tapping them on the canvas. */
-const pickable = (layer: DesignLayer) => layer.visible && layer.kind !== 'artwork' && layer.kind !== 'texture' && layer.kind !== 'solid' && !isPaperLayer(layer);
+const pickable = (layer: DesignLayer, all: DesignLayer[]) => layer.kind !== 'artwork' && layer.kind !== 'texture' && layer.kind !== 'solid' && layer.kind !== 'group' && !isPaperLayer(layer) && isEffectivelyVisible(all, layer) && !maskSourceIds(all).has(layer.id);
 
 /** Topmost pickable layer under a point given in artboard display px. */
 function layerAt(layers: DesignLayer[], display: { width: number; height: number; scale: number }, px: number, py: number, minSize = HIT_MIN) {
   for (let index = layers.length - 1; index >= 0; index--) {
     const layer = layers[index];
-    if (!pickable(layer)) continue;
+    if (!pickable(layer, layers)) continue;
     const box = outlineBox(layer, display);
     const angle = (-layer.rotation * Math.PI) / 180;
     const dx = px - layer.x * display.width;
@@ -228,7 +229,9 @@ export function CanvasWorkspace() {
     return () => window.removeEventListener('elaris-asset-loaded', refresh);
   }, []);
 
-  const selectedLayers = layers.filter((layer) => selectedIds.includes(layer.id) && layer.kind !== 'artwork' && layer.kind !== 'texture' && !isPaperLayer(layer));
+  // a selected group stands for everything inside it
+  const selectedLayers = leafLayers(layers, selectedIds).filter((layer) => layer.kind !== 'artwork' && layer.kind !== 'texture' && !isPaperLayer(layer));
+  const locked = (layer: DesignLayer) => isEffectivelyLocked(layers, layer);
   const overlayLayer = selectedLayers.length === 1 ? selectedLayers[0] : undefined;
   const outline = overlayLayer ? outlineBox(overlayLayer, display) : undefined;
 
@@ -245,7 +248,7 @@ export function CanvasWorkspace() {
   };
 
   const beginDrag = (event: React.PointerEvent<HTMLDivElement>, targets: DesignLayer[], collapseTo?: string) => {
-    const movable = targets.filter((layer) => !layer.locked);
+    const movable = targets.filter((layer) => !locked(layer));
     if (!movable.length) return;
     useEditorStore.getState().beginEdit();
     gesture.current = { kind: 'drag', startX: event.clientX, startY: event.clientY, items: movable.map(({ id, x, y }) => ({ id, x, y })), box: unionBox(movable.map(boxOf)), moved: false, collapseTo };
@@ -336,7 +339,7 @@ export function CanvasWorkspace() {
     const next: Guides = { x: [], y: [] };
     if (!event.altKey) {
       const ids = active.items.map((item) => item.id);
-      const others = layers.filter((item) => !ids.includes(item.id) && pickable(item)).map((layer) => ({ layer, extent: rotatedExtent(outlineBox(layer, display), layer.rotation) }));
+      const others = layers.filter((item) => !ids.includes(item.id) && pickable(item, layers)).map((layer) => ({ layer, extent: rotatedExtent(outlineBox(layer, display), layer.rotation) }));
       const snappedX = snapAxis(cx, box.halfWidth, snapTargets(others, 'x', display.width), SNAP_PX / (display.width * zoom));
       const snappedY = snapAxis(cy, box.halfHeight, snapTargets(others, 'y', display.height), SNAP_PX / (display.height * zoom));
       cx = snappedX.value; cy = snappedY.value;
@@ -371,7 +374,7 @@ export function CanvasWorkspace() {
       const top = (view.top + rect.top - origin.top) / zoom;
       const right = left + rect.width / zoom;
       const bottom = top + rect.height / zoom;
-      const inside = layers.filter(pickable).filter((layer) => {
+      const inside = layers.filter((layer) => pickable(layer, layers)).filter((layer) => {
         const box = boxOf(layer);
         return box.x * display.width + box.halfWidth * display.width > left && box.x * display.width - box.halfWidth * display.width < right
           && box.y * display.height + box.halfHeight * display.height > top && box.y * display.height - box.halfHeight * display.height < bottom;
@@ -382,10 +385,10 @@ export function CanvasWorkspace() {
   marqueeRef.current = marquee;
 
   const alignSelection = (mode: AlignMode) => {
-    useEditorStore.getState().updateLayers(alignBoxes(selectedLayers.filter((layer) => !layer.locked).map(boxOf), mode));
+    useEditorStore.getState().updateLayers(alignBoxes(selectedLayers.filter((layer) => !locked(layer)).map(boxOf), mode));
   };
   const distributeSelection = (axis: DistributeAxis) => {
-    useEditorStore.getState().updateLayers(distributeBoxes(selectedLayers.filter((layer) => !layer.locked).map(boxOf), axis));
+    useEditorStore.getState().updateLayers(distributeBoxes(selectedLayers.filter((layer) => !locked(layer)).map(boxOf), axis));
   };
 
   // Wheel / pinch: ctrl or pinch zooms toward the cursor, plain scroll pans.
@@ -412,7 +415,7 @@ export function CanvasWorkspace() {
 
   // Corner handles scale about the layer centre; the top handle rotates.
   const startTransform = (event: React.PointerEvent<HTMLDivElement>, layer: DesignLayer, mode: 'scale' | 'rotate') => {
-    if (layer.locked) return;
+    if (locked(layer)) return;
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -476,10 +479,10 @@ export function CanvasWorkspace() {
         <canvas ref={canvasRef} className="artwork-canvas" aria-label={`${GENERATOR_BY_ID[generator].name} artwork preview`} />
         <canvas ref={overlayRef} className="artwork-overlay" />
         {showGrid && !fullPreview && <div className="grid-overlay" style={{ '--grid-cells': GRID_DIVISIONS } as React.CSSProperties} />}
-        {overlayLayer && outline && <div className={`selection ${overlayLayer.locked ? 'locked' : ''} ${overlayLayer.kind === 'solid' ? 'dashed' : ''}`} role="button" tabIndex={0} aria-label={`Move ${overlayLayer.name}`}
+        {overlayLayer && outline && <div className={`selection ${locked(overlayLayer) ? 'locked' : ''} ${overlayLayer.kind === 'solid' ? 'dashed' : ''}`} role="button" tabIndex={0} aria-label={`Move ${overlayLayer.name}`}
           style={{ left: `${overlayLayer.x * 100}%`, top: `${overlayLayer.y * 100}%`, width: outline.width, height: outline.height, transform: `translate(-50%, -50%) rotate(${overlayLayer.rotation}deg)` }}
           >
-          {!overlayLayer.locked && <>
+          {!locked(overlayLayer) && <>
             {HANDLES.map((corner) => <div key={corner} className={`handle ${corner}`} onPointerDown={(event) => startTransform(event, overlayLayer, 'scale')} onPointerMove={moveTransform} onPointerUp={endDrag} onPointerCancel={endDrag} />)}
             <div className="handle rotate" onPointerDown={(event) => startTransform(event, overlayLayer, 'rotate')} onPointerMove={moveTransform} onPointerUp={endDrag} onPointerCancel={endDrag} />
           </>}

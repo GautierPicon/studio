@@ -53,6 +53,7 @@
 .layer.hidden .layer-name, .layer.hidden .layer-icon { opacity: 0.4; }
 .layer-icon { display: grid; place-items: center; width: 16px; }
 .layer-name { flex: 1; min-width: 0; overflow: hidden; font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.layer-badge { display: grid; place-items: center; color: var(--text-faint); }
 .layer-more, .layer-lock { opacity: 0; }
 .layer.dragging { opacity: 0.4; }
 .layer.drop-above { box-shadow: 0 -1px 0 var(--accent); }

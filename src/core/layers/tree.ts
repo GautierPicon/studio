@@ -14,6 +14,12 @@ export function descendantIds(layers: DesignLayer[], id: string): string[] {
 /** The ids plus every descendant of any group among them. */
 export const withDescendants = (layers: DesignLayer[], ids: string[]): string[] => [...new Set(ids.flatMap((id) => [id, ...descendantIds(layers, id)]))];
 
+/** Expands groups to the non-group layers inside them; other ids pass through. */
+export function leafLayers(layers: DesignLayer[], ids: string[]): DesignLayer[] {
+  const wanted = new Set(withDescendants(layers, ids));
+  return layers.filter((layer) => wanted.has(layer.id) && layer.kind !== 'group');
+}
+
 /** Ancestors of a layer, nearest first. */
 export function ancestorsOf(layers: DesignLayer[], layer: DesignLayer): DesignLayer[] {
   const chain: DesignLayer[] = [];

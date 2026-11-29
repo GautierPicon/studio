@@ -2,7 +2,8 @@ import { Copy, Lock, Trash2, Unlock } from 'lucide-react';
 import { BLEND_MODES, FONT_OPTIONS, FONT_WEIGHTS, SHAPES } from '../../core/layers/layers';
 import { isPaperLayer } from '../../core/export/exportArtwork';
 import { useEditorStore } from '../../store/editorStore';
-import { ColorField, NumberField, Section, Segmented, SelectField, SliderField, TextField } from '../../ui/fields';
+import { ancestorsOf, descendantIds } from '../../core/layers/tree';
+import { ColorField, NumberField, Section, Segmented, SelectField, SliderField, SwitchField, TextField } from '../../ui/fields';
 import { IconButton } from '../../ui/primitives';
 import type { BlendMode, DesignLayer, ShapeKind } from '../../types/design';
 import { PaperEditor } from './PaperEditor';
@@ -50,9 +51,10 @@ export function LayerInspector({ layer }: { layer: DesignLayer }) {
           <ColorField label="Colour" value={layer.color ?? '#ffffff'} onBegin={begin} onChange={(color) => live({ color })} onCommit={(color) => commit({ color })} />
         </Section>}
         {layer.kind === 'solid' && <Section title="Fill"><ColorField label="Colour" value={layer.color ?? '#000000'} onBegin={begin} onChange={(color) => live({ color })} onCommit={(color) => commit({ color })} /></Section>}
-        {layer.kind !== 'solid' && <TransformSection layer={layer} />}
+        {layer.kind !== 'solid' && layer.kind !== 'group' && <TransformSection layer={layer} />}
       </>}
       <AppearanceSection layer={layer} />
+      {!paperLayer && <CompositingSection layer={layer} />}
     </div>
   </>;
 }
@@ -74,5 +76,22 @@ export function AppearanceSection({ layer, defaultOpen = true }: { layer: Design
   return <Section title="Appearance" defaultOpen={defaultOpen}>
     <SliderField label="Opacity" value={layer.opacity} min={0} max={1} step={0.01} scale={100} suffix="%" onBegin={() => store.beginEdit()} onChange={(opacity) => useEditorStore.getState().updateLayer(layer.id, { opacity }, false)} />
     <SelectField label="Blend" value={layer.blendMode} options={BLEND_OPTIONS} onChange={(blendMode: BlendMode) => useEditorStore.getState().updateLayer(layer.id, { blendMode })} />
+  </Section>;
+}
+
+/** Select items can't have an empty value. */
+const NO_MASK = 'none';
+
+/** Clipping and masking: how this layer's shape is limited by other layers. */
+export function CompositingSection({ layer, defaultOpen = false }: { layer: DesignLayer; defaultOpen?: boolean }) {
+  const layers = useEditorStore((state) => state.layers);
+  const update = useEditorStore((state) => state.updateLayer);
+  // a layer can't be masked by itself, by anything inside it, by a group it sits in, or by a layer already masked by it
+  const blocked = new Set([layer.id, ...descendantIds(layers, layer.id), ...ancestorsOf(layers, layer).map((group) => group.id)]);
+  const options = [{ value: NO_MASK, label: 'None' }, ...layers.filter((item) => !blocked.has(item.id) && item.maskId !== layer.id && !isPaperLayer(item)).reverse().map((item) => ({ value: item.id, label: item.name }))];
+  return <Section title="Clip & mask" defaultOpen={defaultOpen || !!layer.clip || !!layer.maskId}>
+    {layer.kind !== 'artwork' && <SwitchField label="Clip to layer below" hint="Show this layer only where the layer beneath it is drawn" checked={!!layer.clip} onChange={(clip) => update(layer.id, { clip })} />}
+    <SelectField label="Mask" value={layer.maskId ?? NO_MASK} options={options} onChange={(value: string) => update(layer.id, { maskId: value === NO_MASK ? undefined : value, maskInvert: value === NO_MASK ? undefined : layer.maskInvert })} />
+    {layer.maskId && <SwitchField label="Invert mask" hint="Hide the layer where the mask is drawn instead" checked={!!layer.maskInvert} onChange={(maskInvert) => update(layer.id, { maskInvert })} />}
   </Section>;
 }

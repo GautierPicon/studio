@@ -293,6 +293,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
     duplicateLayer: (layerId) => {
       const layer = get().layers.find((item) => item.id === layerId);
       if (!layer) return;
+      if (layer.kind === 'group') {
+        // a group is copied with everything inside it
+        const wanted = withDescendants(get().layers, [layerId]);
+        set({ selectedLayerId: layerId, selectedLayerIds: [layerId] });
+        get().insertLayers(get().layers.filter((item) => wanted.includes(item.id)), 0.025);
+        return;
+      }
       const copy = { ...layer, id: id(), name: `${layer.name} copy`, x: Math.min(0.95, layer.x + 0.025), y: Math.min(0.95, layer.y + 0.025) };
       const layers = [...get().layers];
       layers.splice(layers.indexOf(layer) + 1, 0, copy);
