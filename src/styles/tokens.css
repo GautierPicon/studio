@@ -26,6 +26,9 @@
   --artboard-bg: #000;
   --handle-size: 9px;
   --handle-size-touch: 20px;
+  --playhead: #ff6b6b;
+  --tl-label-w: 232px;
+  --tl-row-h: 30px;
   --guide: #ffd60a;
   --grid-line: rgba(255, 255, 255, 0.22);
   --checker-a: #2b2c30;

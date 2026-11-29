@@ -1,7 +1,8 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Circle, Copy, CornerDownRight, Folder, FolderOpen, FolderOutput, Scissors, VenetianMask, Eye, EyeOff, Image as ImageIcon, Layers3, Lock, MoreHorizontal, Sparkles, Square, Trash2, Type, Unlock } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Circle, Copy, CornerDownRight, Diamond, Folder, FolderOpen, FolderOutput, Scissors, VenetianMask, Eye, EyeOff, Image as ImageIcon, Layers3, Lock, MoreHorizontal, Sparkles, Square, Trash2, Type, Unlock } from 'lucide-react';
 import { useState } from 'react';
 import { isPaperLayer } from '../../core/export/exportArtwork';
+import { hasKeyframes } from '../../core/animation/keyframes';
 import { maskSourceIds } from '../../core/layers/tree';
 import { useEditorStore } from '../../store/editorStore';
 import { IconButton } from '../../ui/primitives';
@@ -60,6 +61,7 @@ export function LayersPanel({ onImportImage }: { onImportImage: () => void }) {
         {layer.kind === 'group' ? <IconButton label={collapsed.includes(layer.id) ? `Expand ${layer.name}` : `Collapse ${layer.name}`} size="sm" onClick={(event) => { event.stopPropagation(); setCollapsed((current) => current.includes(layer.id) ? current.filter((item) => item !== layer.id) : [...current, layer.id]); }}>{collapsed.includes(layer.id) ? <ChevronRight size={12} /> : <ChevronDown size={12} />}</IconButton> : null}
         <span className="layer-icon"><LayerIcon layer={layer} /></span>
         <span className="layer-name">{layer.name}</span>
+        {hasKeyframes(layer) && <span className="layer-badge" title="Has keyframes"><Diamond size={11} /></span>}
         {layer.clip && <span className="layer-badge" title="Clipped to the layer below"><CornerDownRight size={12} /></span>}
         {layer.maskId && <span className="layer-badge" title="Masked"><VenetianMask size={12} /></span>}
         {masks.has(layer.id) && <span className="layer-badge" title="Used as a mask, not drawn on its own"><VenetianMask size={12} /></span>}

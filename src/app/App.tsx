@@ -4,6 +4,8 @@ import { ExportDialog } from '../features/dialogs/ExportDialog';
 import { ShortcutsDialog } from '../features/dialogs/ShortcutsDialog';
 import { VariationsDialog } from '../features/dialogs/VariationsDialog';
 import { Inspector } from '../features/inspector/Inspector';
+import { TimelinePanel } from '../features/timeline/TimelinePanel';
+import { useView } from '../features/canvas/viewStore';
 import { LeftPanel } from '../features/library/LeftPanel';
 import { useSavedDesigns } from '../features/library/savedDesigns';
 import { openDesignFile } from '../features/persistence/fileActions';
@@ -21,6 +23,8 @@ export default function App() {
     const designFile = useRef<HTMLInputElement>(null);
   const imageFile = useRef<HTMLInputElement>(null);
   const openFile = useCallback(() => designFile.current?.click(), []);
+  const timelineOpen = useView((state) => state.timelineOpen);
+  const fullPreview = useView((state) => state.fullPreview);
   useAutosave();
   useShortcuts(openFile);
   useEffect(() => { void useSavedDesigns.getState().reload(); }, []);
@@ -40,7 +44,10 @@ export default function App() {
       <TopBar onOpenFile={openFile} />
       <div className="workspace">
         <LeftPanel onImportImage={() => imageFile.current?.click()} />
-        <CanvasWorkspace />
+        <div className="stage">
+          <CanvasWorkspace />
+          {timelineOpen && !fullPreview && <TimelinePanel />}
+        </div>
         <Inspector />
       </div>
       <ExportDialog />

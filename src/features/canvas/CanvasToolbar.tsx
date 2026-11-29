@@ -1,5 +1,5 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
-import { AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignHorizontalJustifyCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, AlignVerticalJustifyCenter, ChevronDown, Copy, Dices, Grid3x3, Magnet, Maximize2, Minus, Pause, Play, Plus, Shuffle } from 'lucide-react';
+import { AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignHorizontalJustifyCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, AlignVerticalJustifyCenter, ChevronDown, Copy, Dices, Grid3x3, Magnet, Maximize2, Minus, Pause, Play, Plus, Shuffle, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { SECTION_ORDER } from '../../core/generators/sections';
 import { useEditorStore, type RandomizeScope } from '../../store/editorStore';
@@ -28,7 +28,7 @@ interface CanvasToolbarProps {
 export function CanvasToolbar({ selectionCount, onAlign, onDistribute }: CanvasToolbarProps) {
   const seed = useEditorStore((state) => state.seed);
   const setSeed = useEditorStore((state) => state.setSeed);
-  const { rendering, zoom, showGrid, snap, playing, set: setView, zoomBy, resetView } = useView();
+  const { rendering, zoom, showGrid, snap, playing, timelineOpen, set: setView, zoomBy, resetView } = useView();
   const [draft, setDraft] = useState(String(seed));
   useEffect(() => setDraft(String(seed)), [seed]);
   const randomise = (scope: RandomizeScope) => { useEditorStore.getState().randomize(scope); toast(scope === 'all' ? 'Randomised' : `${scope} randomised`); };
@@ -62,6 +62,7 @@ export function CanvasToolbar({ selectionCount, onAlign, onDistribute }: CanvasT
     <IconButton label="Zoom out" shortcut="⌘−" size="sm" side="top" disabled={zoom <= ZOOM_MIN} onClick={() => zoomBy(1 / ZOOM_STEP)}><Minus size={13} /></IconButton>
     <button type="button" className="icon-btn md zoom-readout" title="Fit to view (⌘0)" aria-label="Reset zoom" onClick={resetView}>{Math.round(zoom * 100)}%</button>
     <IconButton label="Zoom in" shortcut="⌘+" size="sm" side="top" disabled={zoom >= ZOOM_MAX} onClick={() => zoomBy(ZOOM_STEP)}><Plus size={13} /></IconButton>
+    <IconButton label="Timeline" shortcut="T" side="top" active={timelineOpen} aria-pressed={timelineOpen} onClick={() => setView({ timelineOpen: !timelineOpen })}><SlidersHorizontal size={14} /></IconButton>
     <IconButton label={playing ? 'Pause motion' : 'Play motion'} side="top" active={playing} aria-pressed={playing} onClick={() => setView({ playing: !playing })}>{playing ? <Pause size={14} /> : <Play size={14} />}</IconButton>
     <IconButton label="Preview" side="top" onClick={() => setView({ fullPreview: true })}><Maximize2 size={14} /></IconButton>
   </div>;

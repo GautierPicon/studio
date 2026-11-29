@@ -37,6 +37,7 @@ export function useShortcuts(openFile: () => void) {
       else if (command && (key === '-' || key === '_')) { event.preventDefault(); useView.getState().zoomBy(1 / ZOOM_STEP); }
       else if (command && key === "'") { event.preventDefault(); useView.getState().set({ showGrid: !useView.getState().showGrid }); }
       else if (command && key === ';') { event.preventDefault(); useView.getState().set({ snap: !useView.getState().snap }); }
+      else if (!command && !event.altKey && key === 't' && !typing(event.target) && !document.querySelector('[role="dialog"]')) { event.preventDefault(); const view = useView.getState(); view.set({ timelineOpen: !view.timelineOpen }); }
       else if (!command && !event.altKey && key === 'p' && !typing(event.target) && !document.querySelector('[role="dialog"]')) { event.preventDefault(); useView.getState().set({ playing: !useView.getState().playing }); }
       else if (!command && key === '?' && !typing(event.target)) { event.preventDefault(); useDialogs.getState().open('shortcuts'); }
       else if (command && key === 'g' && !typing(event.target)) { event.preventDefault(); const target = store.layers.find((item) => item.id === store.selectedLayerId); if (event.shiftKey) { if (target?.kind === 'group') store.ungroup(target.id); } else store.groupLayers(store.selectedLayerIds); }

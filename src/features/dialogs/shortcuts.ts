@@ -13,7 +13,8 @@ export const SHORTCUT_GROUPS: { title: string; items: { keys: string; label: str
     { keys: 'Space + drag', label: 'Pan' }, { keys: "⌘'", label: 'Show grid' }, { keys: '⌘;', label: 'Snap to grid' }, { keys: 'Alt + drag', label: 'Move without snapping' }, { keys: 'Shift + drag', label: 'Keep to one axis' },
   ] },
   { title: 'Motion', items: [
-    { keys: 'P', label: 'Play or pause the preview' }, { keys: 'Esc', label: 'Close the full preview' },
+    { keys: 'P', label: 'Play or pause the preview' }, { keys: 'T', label: 'Show or hide the timeline' },
+    { keys: '← / →', label: 'Step a frame in the timeline (⇧ for ten)' }, { keys: 'Delete', label: 'Delete the selected keyframe' }, { keys: 'Esc', label: 'Close the full preview' },
   ] },
   { title: 'Help', items: [{ keys: '?', label: 'Show this list' }] },
 ];
