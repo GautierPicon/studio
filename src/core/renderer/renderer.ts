@@ -1,5 +1,5 @@
 import type { GeneratorId, ParameterValues } from '../../types/design';
-import { FRAGMENT_SHADER, VERTEX_SHADER } from '../shaders/artwork';
+import { fragmentShaderFor, VERTEX_SHADER, type ShaderVariant } from '../shaders/artwork';
 
 const UNIFORM_DEFAULTS: Record<string, number> = {
   horizon: 0.5, curve: 0, angle: 0, bandWidth: 0.1, glow: 0.65, diffusion: 0.7, distortion: 0.3,
@@ -87,12 +87,24 @@ export interface RenderConfig {
   grainShift?: [number, number];
 }
 
+interface CompiledProgram {
+  program: WebGLProgram;
+  uniforms: Map<string, WebGLUniformLocation | null>;
+}
+
+/** Which program draws this configuration. */
+function variantFor(config: RenderConfig): ShaderVariant {
+  if (config.print) return 'print';
+  if (config.generator.endsWith('-v1')) return 'legacy';
+  return config.generator as ShaderVariant;
+}
+
 export class ArtworkRenderer {
   readonly gl: WebGL2RenderingContext;
   readonly maxTextureSize: number;
-  private program: WebGLProgram;
   private positionBuffer: WebGLBuffer;
-  private uniformCache = new Map<string, WebGLUniformLocation | null>();
+  private programs = new Map<ShaderVariant, CompiledProgram>();
+  private current: CompiledProgram | null = null;
   private artworkTexture: WebGLTexture | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -100,30 +112,38 @@ export class ArtworkRenderer {
     if (!gl) throw new Error('WebGL 2 is unavailable in this browser. Enable hardware acceleration or try a browser with WebGL 2 support.');
     this.gl = gl;
     this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
-    const vertex = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
-    const fragment = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
-    const program = gl.createProgram();
-    if (!program) throw new Error('Unable to create the WebGL renderer.');
-    gl.attachShader(program, vertex);
-    gl.attachShader(program, fragment);
-    gl.linkProgram(program);
-    gl.deleteShader(vertex);
-    gl.deleteShader(fragment);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      const message = gl.getProgramInfoLog(program) || 'Unknown shader link error.';
-      gl.deleteProgram(program);
-      throw new Error(message);
-    }
-    this.program = program;
     const buffer = gl.createBuffer();
     if (!buffer) throw new Error('Unable to allocate the renderer geometry.');
     this.positionBuffer = buffer;
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
-    gl.useProgram(program);
-    const position = gl.getAttribLocation(program, 'aPosition');
-    gl.enableVertexAttribArray(position);
-    gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+  }
+
+  /** Each generator has its own small program, compiled the first time it is drawn and then kept. */
+  private use(variant: ShaderVariant): CompiledProgram {
+    const { gl } = this;
+    let compiled = this.programs.get(variant);
+    if (!compiled) {
+      const vertex = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
+      const fragment = compileShader(gl, gl.FRAGMENT_SHADER, fragmentShaderFor(variant));
+      const program = gl.createProgram();
+      if (!program) throw new Error('Unable to create the WebGL renderer.');
+      gl.attachShader(program, vertex);
+      gl.attachShader(program, fragment);
+      gl.linkProgram(program);
+      gl.deleteShader(vertex);
+      gl.deleteShader(fragment);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        const message = gl.getProgramInfoLog(program) || 'Unknown shader link error.';
+        gl.deleteProgram(program);
+        throw new Error(message);
+      }
+      compiled = { program, uniforms: new Map() };
+      this.programs.set(variant, compiled);
+    }
+    this.current = compiled;
+    gl.useProgram(compiled.program);
+    return compiled;
   }
 
   /** Uploads the flattened composition for Print Finish. Done once per export, not per tile. */
@@ -153,9 +173,9 @@ export class ArtworkRenderer {
       this.canvas.height = height;
     }
     gl.viewport(0, 0, width, height);
-    gl.useProgram(this.program);
+    const { program } = this.use(variantFor(config));
     gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
-    const position = gl.getAttribLocation(this.program, 'aPosition');
+    const position = gl.getAttribLocation(program, 'aPosition');
     gl.enableVertexAttribArray(position);
     gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
     const origin = config.origin ?? [0, 0];
@@ -222,14 +242,17 @@ export class ArtworkRenderer {
   }
 
   dispose(): void {
-    this.gl.deleteProgram(this.program);
+    this.programs.forEach(({ program }) => this.gl.deleteProgram(program));
+    this.programs.clear();
     this.gl.deleteBuffer(this.positionBuffer);
     if (this.artworkTexture) this.gl.deleteTexture(this.artworkTexture);
   }
 
   private location(name: string): WebGLUniformLocation | null {
-    if (!this.uniformCache.has(name)) this.uniformCache.set(name, this.gl.getUniformLocation(this.program, name));
-    return this.uniformCache.get(name) ?? null;
+    const current = this.current;
+    if (!current) return null;
+    if (!current.uniforms.has(name)) current.uniforms.set(name, this.gl.getUniformLocation(current.program, name));
+    return current.uniforms.get(name) ?? null;
   }
 
   private uniform1f(name: string, value: number): void {

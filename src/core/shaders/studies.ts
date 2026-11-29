@@ -5,7 +5,7 @@
  * grain, vignette and tiling behaviour. Every coordinate is a continuous function of `q`, which is
  * what lets the global motion warp and the parameter drift animate them without seams.
  */
-export const STUDIES_GLSL = `
+export const AURORA_GLSL = `
 // ---------- Aurora ----------
 
 vec3 auroraRamp(float e) {
@@ -42,7 +42,9 @@ vec3 auroraScene(vec2 q, vec2 uv, float aspect) {
   hdr += anLin(uAccent) * 0.05 * (1.0 - smoothstep(0.0, 0.5, e));
   return max(hdr, vec3(0.0));
 }
+`;
 
+export const CONTOUR_GLSL = `
 // ---------- Contour ----------
 
 vec3 contourScene(vec2 q, vec2 uv, float aspect) {
@@ -68,7 +70,9 @@ vec3 contourScene(vec2 q, vec2 uv, float aspect) {
   col += anLin(uAccent) * line * u_glow * 0.25 * smoothstep(0.5, 0.9, h);
   return max(col, vec3(0.0));
 }
+`;
 
+export const MESH_GLSL = `
 // ---------- Mesh ----------
 
 vec3 meshScene(vec2 q, vec2 uv, float aspect) {

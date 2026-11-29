@@ -15,7 +15,7 @@
  *   anFilmCurve     toe + per-channel shoulder + white spill (halation of the dye layers)
  *   anGrain         luminance- and chroma-dependent multi-scale grain
  */
-export const ANALOGUE_GLSL = `
+export const ANALOGUE_HELPERS_GLSL = `
 uniform vec3 uHighlight;
 uniform vec3 uAccent;
 uniform float u_coolAccent;
@@ -175,6 +175,10 @@ float anBanding(vec2 uv) {
 // ---------- HORIZON ----------
 
 // Low-frequency occlusion: a broad, irregular, soft-edged mass rather than a defined silhouette.
+`;
+
+/** Horizon: atmospheric dusk fields. Needs the analogue helpers. */
+export const HORIZON_GLSL = `
 float horizonOcclusion(vec2 p, float index, float aspect) {
   float r1 = anHash(vec2(index, 1.0), 31.0);
   float r2 = anHash(vec2(index, 2.0), 33.0);
@@ -271,6 +275,10 @@ vec3 horizonScene(vec2 q, vec2 uv, float aspect, float shift) {
 
 // One exposure field: independent position, rotation, width, length and gain. Returns the field's
 // light as per-channel energy (colour-dependent diffusion) plus a separate white-core term.
+`;
+
+/** Light Leak: film burns. Needs the analogue helpers. */
+export const LEAK_GLSL = `
 void leakField(vec2 q, float aspect, int index, vec4 geo, vec2 lengthGain, vec3 tint, inout vec3 hdr) {
   float gain = lengthGain.y * (index == 3 ? u_coolAccent : 1.0);
   if (gain < 0.002) return;
@@ -352,14 +360,7 @@ vec3 leakScene(vec2 q, vec2 uv, float aspect) {
 export const ANALOGUE_COMPOSITOR_GLSL = `
 // ---------- shared compositor ----------
 
-vec3 analogueEvaluate(vec2 q, vec2 uv, float aspect) {
-  if (uGenerator == 0) return midnightScene(q, uv, aspect);
-  if (uGenerator == 3) return solarScene(q, uv, aspect);
-  if (uGenerator == 8) return auroraScene(q, uv, aspect);
-  if (uGenerator == 9) return contourScene(q, uv, aspect);
-  if (uGenerator == 10) return meshScene(q, uv, aspect);
-  return uGenerator == 4 ? horizonScene(q, uv, aspect, 0.0) : leakScene(q, uv, aspect);
-}
+// analogueEvaluate(q, uv, aspect) is supplied by the shader builder for the one scene being compiled.
 
 vec4 analogueMain(vec2 uv, vec2 q, float aspect) {
   vec3 hdr = analogueEvaluate(q, uv, aspect);

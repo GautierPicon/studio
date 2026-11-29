@@ -1,12 +1,12 @@
-import { ANALOGUE_COMPOSITOR_GLSL, ANALOGUE_GLSL } from './analogue';
+import { ANALOGUE_COMPOSITOR_GLSL, ANALOGUE_HELPERS_GLSL, HORIZON_GLSL, LEAK_GLSL } from './analogue';
+import { ECLIPSE_GLSL } from './eclipse';
 import { LEGACY_GLSL } from './legacy';
-import { PAPER_GLSL } from './paper';
-import { PRINT_GLSL } from './print';
 import { LUNAR_GLSL } from './lunar';
 import { MIDNIGHT_GLSL } from './midnight';
+import { PAPER_GLSL } from './paper';
+import { PRINT_GLSL } from './print';
 import { SOLAR_GLSL } from './solar';
-import { STUDIES_GLSL } from './studies';
-import { ECLIPSE_GLSL } from './eclipse';
+import { AURORA_GLSL, CONTOUR_GLSL, MESH_GLSL } from './studies';
 
 export const VERTEX_SHADER = `#version 300 es
 in vec2 aPosition;
@@ -16,7 +16,13 @@ void main() {
   gl_Position = vec4(aPosition, 0.0, 1.0);
 }`;
 
-export const FRAGMENT_SHADER = `#version 300 es
+/**
+ * Every generator is its own program: the fragment shader is assembled from only the code that
+ * generator needs. One shader holding all of them compiled slowly enough to hang some GPU drivers.
+ */
+export type ShaderVariant = 'midnight' | 'solar' | 'horizon' | 'leak' | 'aurora' | 'contour' | 'mesh' | 'eclipse' | 'lunar' | 'paper' | 'print' | 'legacy';
+
+const COMMON = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
@@ -224,17 +230,9 @@ vec3 sampleGradient(float position) {
   return mixOklab(p2, p3, smoothstep(u_stop2, u_stop3, t));
 }
 
-${ECLIPSE_GLSL}
-${ANALOGUE_GLSL}
-${MIDNIGHT_GLSL}
-${SOLAR_GLSL}
-${STUDIES_GLSL}
-${ANALOGUE_COMPOSITOR_GLSL}
-${LUNAR_GLSL}
-${LEGACY_GLSL}
-${PAPER_GLSL}
-${PRINT_GLSL}
+`;
 
+const MOTION = `
 // Slow whole-picture motion. Each term is a difference of sines that is zero at phase 0 and repeats
 // once per loop, so frame 0 matches the still design and the last frame flows into the first.
 vec2 motionShift(vec2 q) {
@@ -245,34 +243,62 @@ vec2 motionShift(vec2 q) {
   return rotate2(q, uMotionAmount * 0.04 * sin(t));
 }
 
-void main() {
+`;
+
+/** The scene function an analogue-family variant evaluates, and the blocks it is made of. */
+const ANALOGUE_SCENES: Partial<Record<ShaderVariant, { blocks: string[]; call: string }>> = {
+  midnight: { blocks: [MIDNIGHT_GLSL], call: 'midnightScene(q, uv, aspect)' },
+  solar: { blocks: [SOLAR_GLSL], call: 'solarScene(q, uv, aspect)' },
+  horizon: { blocks: [HORIZON_GLSL], call: 'horizonScene(q, uv, aspect, 0.0)' },
+  leak: { blocks: [LEAK_GLSL], call: 'leakScene(q, uv, aspect)' },
+  aurora: { blocks: [AURORA_GLSL], call: 'auroraScene(q, uv, aspect)' },
+  contour: { blocks: [CONTOUR_GLSL], call: 'contourScene(q, uv, aspect)' },
+  mesh: { blocks: [MESH_GLSL], call: 'meshScene(q, uv, aspect)' },
+};
+
+/** Final colour for one variant: which main function runs. */
+const MAIN_BODY: Record<Exclude<ShaderVariant, keyof typeof ANALOGUE_SCENES>, string> = {
+  legacy: 'outColor = legacyMain(uv, q, aspect);',
+  print: 'outColor = printMain(uv, aspect);',
+  paper: 'outColor = paperMain(uv, q, aspect);',
+  lunar: 'outColor = lunarMain(uv, q, aspect);',
+  // Eclipse keeps its own tonal, grain and compositing path.
+  eclipse: `vec3 col = eclipse(uv, q);
+  col = (col - 0.5) * u_contrast + 0.5;
+  col *= exp2(u_exposure);
+  outColor = vec4(clamp(col, 0.0, 1.0), 1.0);`,
+};
+
+function blocksFor(variant: ShaderVariant): string {
+  const scene = ANALOGUE_SCENES[variant];
+  if (scene) {
+    return [ANALOGUE_HELPERS_GLSL, ...scene.blocks, `vec3 analogueEvaluate(vec2 q, vec2 uv, float aspect) { return ${scene.call}; }`, ANALOGUE_COMPOSITOR_GLSL].join('\n');
+  }
+  switch (variant) {
+    case 'eclipse': return ECLIPSE_GLSL;
+    case 'lunar': return [ANALOGUE_HELPERS_GLSL, LUNAR_GLSL].join('\n');
+    case 'paper': return [ANALOGUE_HELPERS_GLSL, PAPER_GLSL].join('\n');
+    case 'print': return [ANALOGUE_HELPERS_GLSL, PAPER_GLSL, PRINT_GLSL].join('\n');
+    default: return [ANALOGUE_HELPERS_GLSL, ECLIPSE_GLSL, LEGACY_GLSL].join('\n');
+  }
+}
+
+const mainFor = (variant: ShaderVariant): string => (ANALOGUE_SCENES[variant] ? 'outColor = analogueMain(uv, q, aspect);' : MAIN_BODY[variant as keyof typeof MAIN_BODY]);
+
+const cache = new Map<ShaderVariant, string>();
+
+export function fragmentShaderFor(variant: ShaderVariant): string {
+  let source = cache.get(variant);
+  if (!source) {
+    source = `${COMMON}${blocksFor(variant)}
+
+${MOTION}void main() {
   vec2 uv = uOrigin + vec2(vUv.x, 1.0 - vUv.y) * uTileSize;
   float aspect = uFullResolution.x / max(uFullResolution.y, 1.0);
   vec2 q = motionShift((uv - 0.5) * vec2(aspect, -1.0));
-  if (uLegacy == 1) {
-    outColor = legacyMain(uv, q, aspect);
-    return;
-  }
-  if (uGenerator == 7) {
-    outColor = printMain(uv, aspect);
-    return;
-  }
-  if (uGenerator == 6) {
-    outColor = paperMain(uv, q, aspect);
-    return;
-  }
-  if (uGenerator == 1) {
-    outColor = lunarMain(uv, q, aspect);
-    return;
-  }
-  if (uGenerator != 2) {
-    outColor = analogueMain(uv, q, aspect);
-    return;
-  }
-
-  // Eclipse keeps its own tonal, grain and compositing path.
-  vec3 col = eclipse(uv, q);
-  col = (col - 0.5) * u_contrast + 0.5;
-  col *= exp2(u_exposure);
-  outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  ${mainFor(variant)}
 }`;
+    cache.set(variant, source);
+  }
+  return source;
+}
