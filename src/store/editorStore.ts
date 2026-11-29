@@ -49,6 +49,10 @@ interface EditorState extends Snapshot {
   toggleSelect: (id: string) => void;
   updateLayers: (patches: Record<string, Partial<DesignLayer>>, history?: boolean) => void;
   deleteLayers: (ids: string[]) => void;
+  /** Moves a layer next to another one; `above` puts it in front. */
+  reorderLayer: (id: string, targetId: string, above: boolean) => void;
+  /** Inserts copies of the given layers (new ids, nudged by `offset`) above the current selection and selects them. */
+  insertLayers: (layers: DesignLayer[], offset?: number) => void;
   moveLayer: (id: string, direction: -1 | 1) => void;
   deleteLayer: (id: string) => void;
   duplicateLayer: (id: string) => void;
@@ -201,6 +205,25 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const layers = get().layers.map((layer) => patches[layer.id] ? { ...layer, ...patches[layer.id] } : layer);
       if (history) commit({ layers });
       else set({ layers });
+    },
+    reorderLayer: (layerId, targetId, above) => {
+      const moving = get().layers.find((layer) => layer.id === layerId);
+      if (!moving || layerId === targetId) return;
+      const rest = get().layers.filter((layer) => layer.id !== layerId);
+      const index = rest.findIndex((layer) => layer.id === targetId);
+      if (index < 0) return;
+      rest.splice(index + (above ? 1 : 0), 0, moving);
+      commit({ layers: rest });
+    },
+    insertLayers: (source, offset = 0) => {
+      if (!source.length) return;
+      const copies = source.map((layer) => ({ ...layer, id: id(), x: Math.min(1, layer.x + offset), y: Math.min(1, layer.y + offset) }));
+      const layers = get().layers;
+      const anchor = Math.max(-1, ...get().selectedLayerIds.map((selected) => layers.findIndex((layer) => layer.id === selected)));
+      const next = [...layers];
+      next.splice(anchor < 0 ? next.length : anchor + 1, 0, ...copies);
+      commit({ layers: next });
+      set({ selectedLayerId: copies[copies.length - 1].id, selectedLayerIds: copies.map((layer) => layer.id), sidebarPanel: 'layers' });
     },
     deleteLayers: (ids) => {
       const layers = get().layers.filter((layer) => !ids.includes(layer.id));
