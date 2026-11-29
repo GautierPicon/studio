@@ -3,6 +3,7 @@ import { useEditorStore } from '../../store/editorStore';
 import { loadAutosave, saveAutosave } from '../../features/persistence/designs';
 import { currentDocument } from '../../features/persistence/document';
 import { loadDocument } from '../../features/persistence/fileActions';
+import { openSharedDesign } from '../../features/persistence/shareLink';
 import { toast } from '../../ui/toast';
 
 const DEBOUNCE_MS = 450;
@@ -14,7 +15,11 @@ export function useAutosave() {
     loadAutosave()
       .then(({ document, error }) => { if (document) loadDocument(document); else if (error) toast(`Autosave not restored: ${error}`); })
       .catch((cause: unknown) => toast(cause instanceof Error ? cause.message : 'Autosave could not be restored.'))
+      .then(() => openSharedDesign())
       .finally(() => setRestored(true));
+    const onHashChange = () => { void openSharedDesign(); };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
   useEffect(() => {
     if (!restored) return;
