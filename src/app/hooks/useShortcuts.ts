@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { useView, ZOOM_STEP } from '../../features/canvas/viewStore';
 import { useDialogs } from '../../features/dialogs/dialogStore';
 import { useSavedDesigns } from '../../features/library/savedDesigns';
+import { isPaperLayer } from '../../core/export/exportArtwork';
+import { layerClipboard, PASTE_OFFSET } from '../../features/library/layerClipboard';
 import { useEditorStore } from '../../store/editorStore';
 
 const NUDGE = 0.005;
@@ -20,6 +22,15 @@ export function useShortcuts(openFile: () => void) {
       else if (command && key === 'o') { event.preventDefault(); openFile(); }
       else if (command && key === 'e') { event.preventDefault(); useDialogs.getState().open('export'); }
       else if (command && event.shiftKey && key === 'r') { event.preventDefault(); store.randomize('all'); }
+      else if (command && ['c', 'x', 'd'].includes(key) && !typing(event.target)) {
+        const chosen = store.layers.filter((item) => store.selectedLayerIds.includes(item.id) && item.kind !== 'artwork' && !isPaperLayer(item));
+        if (!chosen.length) return;
+        event.preventDefault();
+        if (key === 'd') { store.insertLayers(chosen, PASTE_OFFSET); return; }
+        layerClipboard.set(chosen);
+        if (key === 'x' && store.layers.length > chosen.length) store.deleteLayers(chosen.map((item) => item.id));
+      }
+      else if (command && key === 'v' && !typing(event.target) && layerClipboard.has()) { event.preventDefault(); const { layers, offset } = layerClipboard.next(); store.insertLayers(layers, offset); }
       else if (command && (key === '=' || key === '+')) { event.preventDefault(); useView.getState().zoomBy(ZOOM_STEP); }
       else if (command && (key === '-' || key === '_')) { event.preventDefault(); useView.getState().zoomBy(1 / ZOOM_STEP); }
       else if (command && key === "'") { event.preventDefault(); useView.getState().set({ showGrid: !useView.getState().showGrid }); }

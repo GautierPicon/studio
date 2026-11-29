@@ -1,5 +1,6 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
-import { ArrowDown, ArrowUp, Circle, Copy, Eye, EyeOff, Image as ImageIcon, Layers3, MoreHorizontal, Sparkles, Square, Trash2, Type } from 'lucide-react';
+import { ArrowDown, ArrowUp, Circle, Copy, Eye, EyeOff, Image as ImageIcon, Layers3, Lock, MoreHorizontal, Sparkles, Square, Trash2, Type, Unlock } from 'lucide-react';
+import { useState } from 'react';
 import { isPaperLayer } from '../../core/export/exportArtwork';
 import { useEditorStore } from '../../store/editorStore';
 import { IconButton } from '../../ui/primitives';
@@ -18,8 +19,11 @@ function LayerIcon({ layer }: { layer: DesignLayer }) {
 
 export function LayersPanel({ onImportImage }: { onImportImage: () => void }) {
   const layers = useEditorStore((state) => state.layers);
-  const selectedId = useEditorStore((state) => state.selectedLayerId);
-  const { addLayer, selectLayer, updateLayer, moveLayer, duplicateLayer, deleteLayer } = useEditorStore.getState();
+  const selectedIds = useEditorStore((state) => state.selectedLayerIds);
+  const { addLayer, selectLayer, toggleSelect, updateLayer, moveLayer, duplicateLayer, deleteLayer, reorderLayer } = useEditorStore.getState();
+  const [dragId, setDragId] = useState<string>();
+  const [dropAt, setDropAt] = useState<{ id: string; above: boolean }>();
+  const endDrag = () => { setDragId(undefined); setDropAt(undefined); };
   return <div className="panel-scroll">
     <div className="add-row">
       <button type="button" onClick={() => addLayer('text')}><Type size={14} />Text</button>
@@ -28,10 +32,16 @@ export function LayersPanel({ onImportImage }: { onImportImage: () => void }) {
       <button type="button" onClick={onImportImage}><ImageIcon size={14} />Image</button>
     </div>
     <ul className="layer-list">
-      {[...layers].reverse().map((layer) => <li key={layer.id} className={`layer ${selectedId === layer.id ? 'selected' : ''} ${layer.visible ? '' : 'hidden'}`} onClick={() => selectLayer(layer.id)}>
+      {[...layers].reverse().map((layer) => <li key={layer.id} draggable className={`layer ${selectedIds.includes(layer.id) ? 'selected' : ''} ${layer.visible ? '' : 'hidden'} ${dragId === layer.id ? 'dragging' : ''} ${dropAt?.id === layer.id ? (dropAt.above ? 'drop-above' : 'drop-below') : ''}`}
+        onClick={(event) => (event.shiftKey || event.metaKey || event.ctrlKey ? toggleSelect(layer.id) : selectLayer(layer.id))}
+        onDragStart={(event) => { setDragId(layer.id); event.dataTransfer.effectAllowed = 'move'; }}
+        onDragOver={(event) => { if (!dragId || dragId === layer.id) return; event.preventDefault(); const box = event.currentTarget.getBoundingClientRect(); setDropAt({ id: layer.id, above: event.clientY < box.top + box.height / 2 }); }}
+        onDrop={(event) => { event.preventDefault(); if (dragId && dropAt) reorderLayer(dragId, dropAt.id, dropAt.above); endDrag(); }}
+        onDragEnd={endDrag}>
         <IconButton label={layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`} size="sm" onClick={(event) => { event.stopPropagation(); updateLayer(layer.id, { visible: !layer.visible }); }}>{layer.visible ? <Eye size={13} /> : <EyeOff size={13} />}</IconButton>
         <span className="layer-icon"><LayerIcon layer={layer} /></span>
         <span className="layer-name">{layer.name}</span>
+        <IconButton label={layer.locked ? `Unlock ${layer.name}` : `Lock ${layer.name}`} size="sm" className={layer.locked ? '' : 'layer-lock'} onClick={(event) => { event.stopPropagation(); updateLayer(layer.id, { locked: !layer.locked }); }}>{layer.locked ? <Lock size={13} /> : <Unlock size={13} />}</IconButton>
         <Menu.Root>
           <Menu.Trigger asChild><button type="button" className="icon-btn sm layer-more" aria-label={`Actions for ${layer.name}`} onClick={(event) => event.stopPropagation()}><MoreHorizontal size={14} /></button></Menu.Trigger>
           <Menu.Portal><Menu.Content className="popover menu" align="end" sideOffset={4}>

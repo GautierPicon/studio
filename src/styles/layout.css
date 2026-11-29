@@ -53,8 +53,11 @@
 .layer.hidden .layer-name, .layer.hidden .layer-icon { opacity: 0.4; }
 .layer-icon { display: grid; place-items: center; width: 16px; }
 .layer-name { flex: 1; min-width: 0; overflow: hidden; font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
-.layer-more { opacity: 0; }
-.layer:hover .layer-more, .layer-more[data-state='open'] { opacity: 1; }
+.layer-more, .layer-lock { opacity: 0; }
+.layer.dragging { opacity: 0.4; }
+.layer.drop-above { box-shadow: 0 -1px 0 var(--accent); }
+.layer.drop-below { box-shadow: 0 1px 0 var(--accent); }
+.layer:hover .layer-lock, .layer:hover .layer-more, .layer-more[data-state='open'] { opacity: 1; }
 .saved-list { display: flex; flex-direction: column; gap: 4px; margin: 0 -4px; }
 .saved { display: flex; align-items: center; gap: 4px; padding-right: 4px; border-radius: var(--r-md); }
 .saved:hover { background: var(--bg-hover); }
