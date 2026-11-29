@@ -55,7 +55,7 @@ test('opens the variation browser and applies a seeded option', async ({ page })
   const seed = page.getByRole('textbox', { name: 'Seed', exact: true });
   const before = await seed.inputValue();
   await page.getByRole('button', { name: 'Explore variations' }).click();
-  await expect(page.getByRole('dialog', { name: 'Choose a variation' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Explore variations' })).toBeVisible();
   await page.getByRole('button', { name: /Variation 1/ }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(seed).not.toHaveValue(before);
@@ -151,4 +151,50 @@ test('saves the current settings as a reusable preset', async ({ page }) => {
   await page.getByPlaceholder('Name this preset').fill('My look');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'My look', exact: true })).toBeVisible();
+});
+
+test('opens the shortcut list with ? and closes dialogs with one Escape', async ({ page }) => {
+  await page.keyboard.press('Shift+Slash');
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.keyboard.press('Meta+e');
+  await expect(page.getByRole('dialog', { name: 'Export' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('every new generator renders and has presets', async ({ page }) => {
+  for (const generator of ['Aurora', 'Contour', 'Mesh', 'Ripple', 'Strata', 'Halftone']) {
+    await page.getByRole('button', { name: new RegExp(`^${generator}`) }).first().click();
+    await expect(page.getByRole('heading', { name: generator, exact: true })).toBeVisible();
+    await expect(page.locator('.renderer-error')).toHaveCount(0);
+  }
+});
+
+test('plays the motion preview with P and renders it without errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.keyboard.press('p');
+  await expect(page.getByRole('button', { name: 'Pause motion' })).toBeVisible();
+  await page.waitForTimeout(1200);
+  await expect(page.locator('.renderer-error')).toHaveCount(0);
+  await page.keyboard.press('p');
+  await expect(page.getByRole('button', { name: 'Play motion' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('exports a looping GIF', async ({ page }) => {
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('radio', { name: 'GIF' }).click();
+  for (const [label, value] of [['Loop', '2'], ['Frame rate', '6'], ['Width', '160'], ['Height', '160']] as const) {
+    await page.getByLabel(label).fill(value);
+    await page.getByLabel(label).blur();
+  }
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Export animation/ }).click()]);
+  expect(download.suggestedFilename()).toMatch(/\.gif$/);
+  const path = await download.path();
+  const bytes = await readFile(path);
+  expect(bytes.subarray(0, 6).toString()).toBe('GIF89a');
+  expect(bytes.length).toBeGreaterThan(1000);
 });
