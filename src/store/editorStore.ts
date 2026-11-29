@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { isPaperLayer } from '../core/export/exportArtwork';
 import { createDefaultParams, GENERATOR_BY_ID, mergePreset } from '../core/generators';
+import type { AnimationSettings } from '../core/animation/motion';
 import type { PrintFinish } from '../core/print/printFinish';
 import { createLayer } from '../core/layers/layers';
 import { ancestorsOf, withDescendants } from '../core/layers/tree';
@@ -19,6 +20,8 @@ interface Snapshot {
   layers: DesignLayer[];
   /** Non-destructive Print Finish; null or absent = off. Part of the snapshot, so it is undoable. */
   printFinish?: PrintFinish | null;
+  /** Loop settings for the animated preview and video / GIF export; null until motion is first set up. */
+  animation?: AnimationSettings | null;
 }
 
 interface EditorState extends Snapshot {
@@ -43,6 +46,7 @@ interface EditorState extends Snapshot {
   addLayer: (kind: DesignLayer['kind'], source?: string) => void;
   setPaperBackground: (presetId: string | null) => void;
   setPrintFinish: (next: PrintFinish | null, history?: boolean) => void;
+  setAnimation: (next: AnimationSettings | null, history?: boolean) => void;
   updateLayer: (id: string, values: Partial<DesignLayer>, history?: boolean) => void;
   beginEdit: () => void;
   selectLayer: (id: string) => void;
@@ -77,6 +81,7 @@ function cloneSnapshot(state: Snapshot): Snapshot {
     height: state.height,
     layers: state.layers.map((layer) => ({ ...layer })),
     printFinish: state.printFinish ? { ...state.printFinish } : null,
+    animation: state.animation ? { ...state.animation } : null,
   };
 }
 
@@ -89,6 +94,7 @@ const initial: Snapshot = {
   generator: 'midnight', seed: 72631, params: mergePreset(GENERATOR_BY_ID.midnight.presets[0]), width: 1600, height: 1600,
   layers: [initialLayer],
   printFinish: null,
+  animation: null,
 };
 
 /** Removes layers and their descendants, and clears masks that pointed at anything removed. */
@@ -180,6 +186,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
     setPrintFinish: (printFinish, history = true) => {
       if (history) commit({ printFinish });
       else set({ printFinish });
+    },
+    setAnimation: (animation, history = true) => {
+      if (history) commit({ animation });
+      else set({ animation });
     },
     setPaperBackground: (presetId) => {
       const layers = get().layers;

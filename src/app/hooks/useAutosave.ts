@@ -26,7 +26,7 @@ export function useAutosave() {
     let timer = 0;
     const unsubscribe = useEditorStore.subscribe((state, previous) => {
       const changed = state.generator !== previous.generator || state.seed !== previous.seed || state.params !== previous.params || state.width !== previous.width
-        || state.height !== previous.height || state.layers !== previous.layers || state.designName !== previous.designName || state.printFinish !== previous.printFinish;
+        || state.height !== previous.height || state.layers !== previous.layers || state.designName !== previous.designName || state.printFinish !== previous.printFinish || state.animation !== previous.animation;
       if (!changed) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => { void saveAutosave(currentDocument()).catch(() => toast('Autosave could not be written. Your design is still open.')); }, DEBOUNCE_MS);

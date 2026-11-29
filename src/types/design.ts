@@ -1,3 +1,4 @@
+import type { AnimationSettings } from '../core/animation/motion';
 import type { PrintFinish } from '../core/print/printFinish';
 
 export type GeneratorId = 'midnight' | 'lunar' | 'eclipse' | 'solar' | 'horizon' | 'leak' | 'midnight-v1' | 'lunar-v1' | 'solar-v1' | 'paper' | 'aurora' | 'contour' | 'mesh';
@@ -74,6 +75,7 @@ export interface DesignDocument {
   generatorVersion?: number;
   /** Optional, versioned Print Finish. Absent means the design renders exactly as before. */
   printFinish?: PrintFinish;
+  animation?: AnimationSettings;
   name: string;
   generator: GeneratorId;
   seed: number;

@@ -8,5 +8,6 @@ export function currentDocument() {
     name: state.designName, generator: state.generator, seed: state.seed, params: state.params,
     width: state.width, height: state.height, layers: state.layers,
     ...(state.printFinish ? { printFinish: state.printFinish } : {}),
+    ...(state.animation ? { animation: state.animation } : {}),
   });
 }

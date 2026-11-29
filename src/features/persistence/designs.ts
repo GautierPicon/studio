@@ -1,6 +1,7 @@
 import type { DesignDocument, GeneratorId, ParameterValues, DesignLayer } from '../../types/design';
 import { GENERATOR_BY_ID } from '../../core/generators';
 import { legacyIdFor } from '../../core/generators/legacy';
+import { normalizeAnimation } from '../../core/animation/motion';
 import { normalizePrintFinish } from '../../core/print/printFinish';
 
 const DB_NAME = 'elaris-studio';
@@ -125,6 +126,12 @@ export function validateDesign(value: unknown): ValidationResult {
     const print = normalizePrintFinish(input.printFinish);
     if (!print.ok) return { ok: false, errors: [print.error] };
     document.printFinish = print.print;
+  }
+  if (input.animation === null || input.animation === undefined) delete document.animation;
+  else {
+    const motion = normalizeAnimation(input.animation);
+    if (!motion.ok) return { ok: false, errors: [motion.error] };
+    document.animation = motion.animation;
   }
   return { ok: true, document };
 }

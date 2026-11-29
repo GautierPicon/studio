@@ -5,10 +5,10 @@ import { toast } from '../../ui/toast';
 import { DEFAULT_CANVAS, type DesignDocument } from '../../types/design';
 import { validateDesign } from './designs';
 
-type Loadable = Pick<DesignDocument, 'generator' | 'seed' | 'params' | 'width' | 'height' | 'layers' | 'name'> & Partial<Pick<DesignDocument, 'printFinish'>>;
+type Loadable = Pick<DesignDocument, 'generator' | 'seed' | 'params' | 'width' | 'height' | 'layers' | 'name'> & Partial<Pick<DesignDocument, 'printFinish' | 'animation'>>;
 
 export function loadDocument(doc: Loadable) {
-  useEditorStore.getState().loadSnapshot({ generator: doc.generator, seed: doc.seed, params: doc.params, width: doc.width, height: doc.height, layers: doc.layers, printFinish: doc.printFinish ?? null }, doc.name);
+  useEditorStore.getState().loadSnapshot({ generator: doc.generator, seed: doc.seed, params: doc.params, width: doc.width, height: doc.height, layers: doc.layers, printFinish: doc.printFinish ?? null, animation: doc.animation ?? null }, doc.name);
 }
 
 export function newDesign() {
