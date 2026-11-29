@@ -41,6 +41,25 @@ Paper (`src/core/shaders/paper.ts`) is a blank procedural stock: pigment drift, 
 
 Rendering limitations: fibres are limited to a 3×3 neighbour search, so fibres longer than about one cell are clipped; very large exports are slow on software GL (4K takes tens of seconds under SwiftShader); the strong tooth/relief settings drift towards a rough-cast look; Lunar still uses its own paper, which has not been migrated.
 
+## Deploying
+
+Studio is a static site: `npm run build` writes everything to `dist/`, with no server, database or environment variables. Designs, presets and autosave live in the visitor's browser (IndexedDB and local storage); share links carry the design in the URL fragment, so nothing is ever uploaded.
+
+**Vercel (studio.elarisbrowser.com).** `vercel.json` sets the framework, the output directory, long-lived caching for hashed assets and fonts, and the security headers.
+
+1. In Vercel, **Add New → Project**, import this repository and keep the detected **Vite** preset (build `npm run build`, output `dist`).
+2. Under **Settings → Domains**, add `studio.elarisbrowser.com`.
+3. In the DNS for `elarisbrowser.com`, add a `CNAME` record named `studio` pointing to `cname.vercel-dns.com`. Vercel issues the certificate once it resolves.
+4. Pushes to `main` deploy to production; every pull request gets its own preview URL.
+
+The app loads its fonts from `/fonts/…`, so it must be served from a domain root, as above. A subpath would need `base` set in `vite.config.ts`.
+
+**Content-Security-Policy.** The policy in `vercel.json` allows only the app's own files, plus `data:` / `blob:` images and media (imported images and exports). Anything that loads a third-party script, font or image, such as analytics, has to be added to it deliberately.
+
+**CI.** `.github/workflows/ci.yml` type-checks, builds and runs the unit tests on every push and pull request. The Playwright suite (`npm run test:e2e`) is run locally: it needs a GPU-backed or software WebGL browser, and its screenshot baseline is per-platform.
+
+**Browser support.** WebGL 2 is required (any current Chrome, Edge, Safari or Firefox). MP4 and WebM export appear only where the browser can encode them with WebCodecs; PNG, JPEG, WebP and GIF work everywhere.
+
 ## Motion
 
 Any generator except Paper can loop. Open **Motion** in the inspector (or press play on the canvas toolbar) to preview it; settings live on the design (`animation`, versioned) and are saved with it.
