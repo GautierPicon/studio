@@ -146,3 +146,6 @@ textarea.text-input { height: auto; padding: 8px; resize: vertical; line-height:
 .toast { position: fixed; z-index: 100; top: calc(var(--topbar-h) + 12px); left: 50%; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--bg-raised); box-shadow: var(--shadow-float); font-size: var(--text-sm); transform: translateX(-50%); animation: toast-in 200ms var(--ease); }
 .toast svg { color: var(--ok); }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+.batch-sizes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; max-height: 200px; overflow-y: auto; }
+.batch-sizes .chip { display: flex; flex-direction: column; align-items: flex-start; height: auto; padding: 5px 8px; text-align: left; }
+.batch-sizes .chip small { color: var(--text-faint, var(--text-dim)); font-size: var(--text-xs); }
