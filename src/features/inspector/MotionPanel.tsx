@@ -25,6 +25,6 @@ export function MotionPanel() {
       <NumberField label="Loop" value={settings.duration} min={ANIMATION_LIMITS.duration.min} max={ANIMATION_LIMITS.duration.max} suffix="s" onChange={(duration) => change({ duration })} />
       <NumberField label="Frame rate" value={settings.fps} min={ANIMATION_LIMITS.fps.min} max={ANIMATION_LIMITS.fps.max} suffix="fps" onChange={(fps) => change({ fps: Math.round(fps) })} />
     </div>
-    <SwitchField label="Flickering grain" hint="Fresh film grain on every frame" checked={settings.grain} onChange={(grain) => change({ grain })} />
+    <SwitchField label="Animate noise" hint="Fresh film grain on every frame. Off keeps the noise still while the picture moves." checked={settings.grain} onChange={(grain) => change({ grain })} />
   </Section>;
 }

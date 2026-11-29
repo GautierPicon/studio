@@ -109,7 +109,7 @@ function ExportForm({ onClose }: { onClose: () => void }) {
         <NumberField label="Loop" value={duration} min={ANIMATION_LIMITS.duration.min} max={ANIMATION_LIMITS.duration.max} suffix="s" onChange={setDuration} />
         <NumberField label="Frame rate" value={fps} min={ANIMATION_LIMITS.fps.min} max={ANIMATION_LIMITS.fps.max} suffix="fps" onChange={(value) => setFps(Math.round(value))} />
       </div>
-      <p className="field-hint">{frames} frames, looping seamlessly.{format === 'gif' ? ' GIFs get large with film grain; turn “Flickering grain” off in Motion for a smaller file.' : ''}</p>
+      <p className="field-hint">{frames} frames, looping seamlessly.{format === 'gif' ? ' Animated noise makes GIFs much larger; keep “Animate noise” off in Motion for a smaller file.' : ''}</p>
       {heavy && <p className="inline-error" role="status">This is a lot of frames at this size and may take a long time. Try a smaller size or a shorter loop.</p>}
     </div>}
     {isImage && !batch && <>

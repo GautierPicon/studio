@@ -73,8 +73,12 @@ describe('animation settings', () => {
     expect(phaseOfFrame(192, 192)).toBe(0);
     expect(phaseOfFrame(48, 192)).toBe(0.25);
     expect(grainShiftForFrame(0, DEFAULT_ANIMATION)).toEqual([0, 0]);
-    expect(grainShiftForFrame(1, DEFAULT_ANIMATION)).not.toEqual(grainShiftForFrame(2, DEFAULT_ANIMATION));
-    expect(grainShiftForFrame(5, { ...DEFAULT_ANIMATION, grain: false })).toEqual([0, 0]);
+    // noise is still by default; switching it on gives each frame its own grain
+    expect(DEFAULT_ANIMATION.grain).toBe(false);
+    expect(grainShiftForFrame(5, DEFAULT_ANIMATION)).toEqual([0, 0]);
+    const animated = { ...DEFAULT_ANIMATION, grain: true };
+    expect(grainShiftForFrame(0, animated)).toEqual([0, 0]);
+    expect(grainShiftForFrame(1, animated)).not.toEqual(grainShiftForFrame(2, animated));
   });
 
   it('validates stored settings and clamps their numbers', () => {

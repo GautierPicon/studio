@@ -8,7 +8,7 @@ export const MOTION_STYLES = [
   { value: 'drift', label: 'Drift', hint: 'The whole picture flows slowly, as if breathing' },
   { value: 'breathe', label: 'Breathe', hint: 'A gentle swell in and out' },
   { value: 'sway', label: 'Sway', hint: 'A slight rocking turn' },
-  { value: 'still', label: 'Still', hint: 'Only the lights and grain move' },
+  { value: 'still', label: 'Still', hint: 'Only the lights move' },
 ] as const;
 export type MotionStyle = (typeof MOTION_STYLES)[number]['value'];
 
@@ -23,11 +23,11 @@ export interface AnimationSettings {
   /** Loop length in seconds. The last frame flows straight back into the first. */
   duration: number;
   fps: number;
-  /** Re-seed film grain every frame, like a real strip of film. */
+  /** Re-seed film grain every frame, like a real strip of film. Off by default: the noise stays still while the picture moves. */
   grain: boolean;
 }
 
-export const DEFAULT_ANIMATION: AnimationSettings = { version: ANIMATION_VERSION, style: 'drift', amount: 0.4, duration: 8, fps: 24, grain: true };
+export const DEFAULT_ANIMATION: AnimationSettings = { version: ANIMATION_VERSION, style: 'drift', amount: 0.4, duration: 8, fps: 24, grain: false };
 
 export const ANIMATION_LIMITS = { duration: { min: 2, max: 30 }, fps: { min: 6, max: 60 } } as const;
 
