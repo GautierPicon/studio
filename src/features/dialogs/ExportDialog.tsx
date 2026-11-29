@@ -1,7 +1,9 @@
 import { Download, Layers } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ANIMATION_LIMITS, DEFAULT_ANIMATION, frameCount } from '../../core/animation/motion';
+import { layersAtTime, paramsAtTime } from '../../core/animation/keyframes';
 import { renderAnimation } from '../../core/export/animation';
+import { useView } from '../canvas/viewStore';
 import { mp4Supported } from '../../core/export/mp4';
 import { webmSupported } from '../../core/export/webm';
 import { downloadBlob, renderExport } from '../../core/export/exportArtwork';
@@ -11,7 +13,7 @@ import { useEditorStore } from '../../store/editorStore';
 import { NumberField, Segmented, SliderField, SwitchField } from '../../ui/fields';
 import { Button, Modal } from '../../ui/primitives';
 import { toast } from '../../ui/toast';
-import { createDocument } from '../persistence/designs';
+import { currentDocument } from '../persistence/document';
 import { useDialogs } from './dialogStore';
 
 type Format = 'png' | 'jpeg' | 'webp' | 'gif' | 'webm' | 'mp4' | 'json';
@@ -75,11 +77,16 @@ function ExportForm({ onClose }: { onClose: () => void }) {
     setError('');
     setWorking(true);
     try {
-      const { generator, seed, params, width, height, layers, designName, printFinish } = useEditorStore.getState();
+      const current = useEditorStore.getState();
+      const { generator, seed, printFinish } = current;
+      // stills are exported as they look at the playhead (the first frame when the timeline is closed)
+      const time = useView.getState().time;
+      const layers = layersAtTime(current.layers, time);
+      const params = paramsAtTime(current.params, current.animation?.tracks, time);
       if (animated) {
         abort.current = new AbortController();
         const { animation } = useEditorStore.getState();
-        const blob = await renderAnimation({ generator, params, seed, width: w, height: h, layers, filename, backgroundOnly, print: printFinish }, { ...(animation ?? DEFAULT_ANIMATION), duration, fps }, format as 'gif' | 'webm' | 'mp4', setProgress, abort.current.signal);
+        const blob = await renderAnimation({ generator, params: current.params, seed, width: w, height: h, layers: current.layers, filename, backgroundOnly, print: printFinish }, { ...(animation ?? DEFAULT_ANIMATION), duration, fps }, format as 'gif' | 'webm' | 'mp4', setProgress, abort.current.signal);
         downloadBlob(blob, `${filename || 'elaris-study'}.${extension}`);
       } else if (batch) {
         const chosen = CANVAS_PRESETS.filter((preset) => sizes.includes(preset.name));
@@ -90,7 +97,8 @@ function ExportForm({ onClose }: { onClose: () => void }) {
         }
         downloadBlob(createZip(entries), `${filename || 'elaris-study'}.zip`);
       } else if (!isImage) {
-        const document = createDocument({ name: designName, generator, seed, params, width, height, layers, ...(printFinish ? { printFinish } : {}) });
+        // the saved design is the real data, with its keyframes and animation settings, not one evaluated frame
+        const document = currentDocument();
         downloadBlob(new Blob([JSON.stringify(document, null, 2)], { type: 'application/json' }), `${filename || 'elaris-study'}.json`);
       } else {
         const blob = await renderExport({ generator, params, seed, width: w, height: h, layers, format: format as 'png' | 'jpeg' | 'webp', quality, filename, backgroundOnly, print: printFinish }, setProgress);
