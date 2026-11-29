@@ -384,7 +384,7 @@ vec4 analogueMain(vec2 uv, vec2 q, float aspect) {
   col = (col - 0.5) * u_contrast + 0.5;
   col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, (uGenerator == 5 || uGenerator == 3) ? u_saturation : 1.0);
 
-  vec2 pixel = uv * uFullResolution;
+  vec2 pixel = uv * uFullResolution + uGrainShift;
   col = anGrain(max(col, vec3(0.0)), pixel);
 
   // sparse dust and abrasion, never a pattern

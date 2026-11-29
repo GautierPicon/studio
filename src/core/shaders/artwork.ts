@@ -29,6 +29,10 @@ uniform int uGenerator;
 uniform int uLegacy;
 uniform float uSeed;
 uniform float uSeedHigh;
+uniform float uPhase;
+uniform int uMotionStyle;
+uniform float uMotionAmount;
+uniform vec2 uGrainShift;
 uniform vec3 uPalette[4];
 uniform float u_horizon;
 uniform float u_compositionMode;
@@ -231,10 +235,20 @@ ${LEGACY_GLSL}
 ${PAPER_GLSL}
 ${PRINT_GLSL}
 
+// Slow whole-picture motion. Each term is a difference of sines that is zero at phase 0 and repeats
+// once per loop, so frame 0 matches the still design and the last frame flows into the first.
+vec2 motionShift(vec2 q) {
+  if (uMotionStyle < 0 || uMotionAmount <= 0.0) return q;
+  float t = 6.2831853 * uPhase;
+  if (uMotionStyle == 0) return q + uMotionAmount * 0.022 * vec2(sin(t + q.y * 3.1) - sin(q.y * 3.1), cos(t + q.x * 2.7) - cos(q.x * 2.7));
+  if (uMotionStyle == 1) return q * (1.0 + uMotionAmount * 0.03 * sin(t));
+  return rotate2(q, uMotionAmount * 0.04 * sin(t));
+}
+
 void main() {
   vec2 uv = uOrigin + vec2(vUv.x, 1.0 - vUv.y) * uTileSize;
   float aspect = uFullResolution.x / max(uFullResolution.y, 1.0);
-  vec2 q = (uv - 0.5) * vec2(aspect, -1.0);
+  vec2 q = motionShift((uv - 0.5) * vec2(aspect, -1.0));
   if (uLegacy == 1) {
     outColor = legacyMain(uv, q, aspect);
     return;
