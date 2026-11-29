@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { drawDesignLayers, isPaperLayer, previewPaperLookup, renderPrintPreview, splitPrintLayers } from '../../core/export/exportArtwork';
 import { isEffectivelyLocked, isEffectivelyVisible, leafLayers, maskSourceIds } from '../../core/layers/tree';
 import { animateLayers } from '../../core/animation/layerMotion';
-import { animatedParams, DEFAULT_ANIMATION, frameCount, grainShiftForFrame, motionUniforms } from '../../core/animation/motion';
+import { layersAtTime, paramsAtTime } from '../../core/animation/keyframes';
+import { animatedParams, DEFAULT_ANIMATION, frameCount, grainShiftForFrame, motionUniforms, phaseAtTime } from '../../core/animation/motion';
 import { GENERATOR_BY_ID } from '../../core/generators';
 import { ArtworkRenderer } from '../../core/renderer/renderer';
 import { useEditorStore } from '../../store/editorStore';
@@ -96,11 +97,15 @@ export function CanvasWorkspace() {
   const seed = useEditorStore((state) => state.seed);
   const width = useEditorStore((state) => state.width);
   const height = useEditorStore((state) => state.height);
-  const layers = useEditorStore((state) => state.layers);
+  const storedLayers = useEditorStore((state) => state.layers);
   const printFinish = useEditorStore((state) => state.printFinish);
-  const { fullPreview, zoom, pan, showGrid, playing, set: setView } = useView();
+  const { fullPreview, zoom, pan, showGrid, playing, time, timelineOpen, set: setView } = useView();
   const animation = useEditorStore((state) => state.animation);
-  const [phase, setPhase] = useState(0);
+  const motionSettings = animation ?? DEFAULT_ANIMATION;
+  // Everything on the canvas, including hit-testing and the selection box, sees layers as they are at the playhead.
+  const layers = useMemo(() => layersAtTime(storedLayers, time), [storedLayers, time]);
+  // The whole-picture motion (Drift, Flow, layer motion) runs while playing or while the timeline is being scrubbed.
+  const phase = playing || timelineOpen ? phaseAtTime(time, motionSettings) : 0;
   const [guides, setGuides] = useState<Guides>(NO_GUIDES);
   const transforming = useRef<{ mode: 'scale' | 'rotate'; id: string; cx: number; cy: number; distance: number; angle: number; scale: number; rotation: number } | null>(null);
   type Gesture =
@@ -125,21 +130,29 @@ export function CanvasWorkspace() {
 
   // Motion preview: advance the loop phase in step with the clock, a few dozen times a second.
   useEffect(() => {
-    if (!playing) { setPhase(0); return; }
+    if (!playing) return;
     const settings = animation ?? DEFAULT_ANIMATION;
     const interval = 1000 / Math.min(settings.fps, PREVIEW_FPS_CAP);
     const start = performance.now();
+    // carry on from the playhead; a finished one-shot starts over
+    const from = !settings.loop && useView.getState().time >= settings.duration ? 0 : useView.getState().time;
     let last = 0;
     let frame = 0;
     const tick = (now: number) => {
       frame = window.requestAnimationFrame(tick);
       if (now - last < interval) return;
       last = now;
-      setPhase((((now - start) / 1000) / settings.duration) % 1);
+      const elapsed = from + (now - start) / 1000;
+      if (settings.loop) useView.getState().set({ time: elapsed % settings.duration });
+      else if (elapsed >= settings.duration) { useView.getState().set({ time: settings.duration, playing: false }); window.cancelAnimationFrame(frame); }
+      else useView.getState().set({ time: elapsed });
     };
     frame = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frame);
   }, [animation, playing]);
+
+  // With the timeline closed and nothing playing there is no playhead: the design shows at its first frame.
+  useEffect(() => { if (!playing && !timelineOpen && useView.getState().time !== 0) useView.getState().set({ time: 0 }); }, [playing, timelineOpen]);
 
   // Keep the lightbox stacking order until the close animation has finished.
   useEffect(() => {
@@ -206,11 +219,12 @@ export function CanvasWorkspace() {
     const frame = window.requestAnimationFrame(() => {
       setView({ rendering: true });
       try {
-        const settings = animation ?? DEFAULT_ANIMATION;
-        const moving = playing && phase > 0;
+        const settings = motionSettings;
+        const moving = (playing || timelineOpen) && phase > 0;
+        const keyed = paramsAtTime(params, settings.tracks, time);
         renderer.render({
           generator, seed, ...size, fullWidth: width, fullHeight: height,
-          params: moving ? animatedParams(generator, params, phase, settings) : params,
+          params: moving ? animatedParams(generator, keyed, phase, settings) : keyed,
           ...(moving ? { phase, motion: motionUniforms(generator, settings), grainShift: grainShiftForFrame(Math.floor(phase * frameCount(settings)), settings) } : {}),
         });
         setPreviewVersion((value) => value + 1);
@@ -220,7 +234,7 @@ export function CanvasWorkspace() {
       setView({ rendering: false });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [animation, generator, height, params, phase, playing, rendererError, seed, setView, shownPx, viewSize.width, width]);
+  }, [motionSettings, generator, height, params, phase, playing, rendererError, seed, setView, shownPx, time, timelineOpen, viewSize.width, width]);
 
   useEffect(() => {
     const canvas = overlayRef.current;
@@ -233,7 +247,7 @@ export function CanvasWorkspace() {
     context.clearRect(0, 0, size.width, size.height);
     const artwork = canvasRef.current ?? undefined;
     // layers with their own motion follow the same loop phase as the artwork
-    const shown = playing && phase > 0 ? animateLayers(layers, phase) : layers;
+    const shown = (playing || timelineOpen) && phase > 0 ? animateLayers(layers, phase) : layers;
     if (printFinish?.enabled) {
       // Print Finish preview: flatten what is printed, run the GL print pass, draw the rest on top.
       const { printed, rest } = splitPrintLayers(shown, printFinish);
@@ -253,7 +267,7 @@ export function CanvasWorkspace() {
       }
     }
     drawDesignLayers(context, size.width, size.height, width, height, shown, true, artwork, previewPaperLookup);
-  }, [assetVersion, height, layers, phase, playing, previewVersion, printFinish, shownPx, width]);
+  }, [assetVersion, height, layers, phase, playing, previewVersion, printFinish, shownPx, timelineOpen, width]);
 
   useEffect(() => {
     const refresh = () => setAssetVersion((value) => value + 1);

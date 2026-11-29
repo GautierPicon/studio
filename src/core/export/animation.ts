@@ -1,3 +1,4 @@
+import { layersAtTime, paramsAtTime } from '../animation/keyframes';
 import { animateLayers } from '../animation/layerMotion';
 import { animatedParams, frameCount, grainShiftForFrame, motionUniforms, phaseOfFrame, type AnimationSettings } from '../animation/motion';
 import { renderComposite, ExportSession, type ExportConfig } from './exportArtwork';
@@ -20,11 +21,13 @@ const throwIfAborted = (signal?: AbortSignal) => { if (signal?.aborted) throw ne
 /** One frame of the loop, rendered through the same pipeline as a still export. */
 export function renderLoopFrame(config: AnimationConfig, settings: AnimationSettings, index: number, session: ExportSession): Promise<HTMLCanvasElement> {
   const frames = frameCount(settings);
-  const phase = phaseOfFrame(index, frames);
+  const phase = phaseOfFrame(index, frames, settings.loop);
+  // keyframes are in seconds; a looping export stops one frame short of the end so the loop doesn't hold a frame twice
+  const time = phase * settings.duration;
   return renderComposite({
     ...config, format: 'png', quality: 1,
-    layers: animateLayers(config.layers, phase),
-    params: animatedParams(config.generator, config.params, phase, settings),
+    layers: animateLayers(layersAtTime(config.layers, time), phase),
+    params: animatedParams(config.generator, paramsAtTime(config.params, settings.tracks, time), phase, settings),
     frame: { phase, motion: motionUniforms(config.generator, settings), grainShift: grainShiftForFrame(index, settings) },
   }, undefined, session);
 }
@@ -54,7 +57,7 @@ export async function renderAnimation(config: AnimationConfig, settings: Animati
       samples.push(kept);
       onProgress?.((probe + 1) / PALETTE_PROBES * 0.05);
     }
-    const encoder = new GifEncoder(config.width, config.height, buildPalette(samples), 1000 / settings.fps);
+    const encoder = new GifEncoder(config.width, config.height, buildPalette(samples), 1000 / settings.fps, settings.loop);
     for (let index = 0; index < frames; index++) {
       throwIfAborted(signal);
       encoder.addFrame(pixelsOf(await renderLoopFrame(config, settings, index, session)));

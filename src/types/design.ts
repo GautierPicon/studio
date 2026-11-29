@@ -1,5 +1,6 @@
 import type { AnimationSettings } from '../core/animation/motion';
 import type { LayerMotion } from '../core/animation/layerMotion';
+import type { LayerKeyframes } from '../core/animation/keyframes';
 import type { PrintFinish } from '../core/print/printFinish';
 
 export type GeneratorId = 'midnight' | 'lunar' | 'eclipse' | 'solar' | 'horizon' | 'leak' | 'midnight-v1' | 'lunar-v1' | 'solar-v1' | 'paper' | 'aurora' | 'contour' | 'mesh' | 'ripple' | 'strata' | 'halftone';
@@ -70,6 +71,8 @@ export interface DesignLayer {
   maskInvert?: boolean;
   /** Looping movement for this layer in animated previews and exports. */
   motion?: LayerMotion;
+  /** Keyframed properties: the layer's x, y, scale, rotation and opacity over the timeline. */
+  keyframes?: LayerKeyframes;
 }
 
 export interface DesignDocument {

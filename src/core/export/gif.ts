@@ -106,15 +106,16 @@ export class GifEncoder {
   private cache = new Int16Array(32768).fill(-1);
   private pending: Uint8Array;
 
-  constructor(private width: number, private height: number, private palette: Uint8Array, delayMs: number) {
+  /** `loop` false makes the GIF play once and stop on its last frame. */
+  constructor(private width: number, private height: number, private palette: Uint8Array, delayMs: number, loop = true) {
     this.pending = new Uint8Array(width * height);
     const { sink } = this;
     sink.text('GIF89a');
     sink.word(width); sink.word(height);
     sink.byte(0xf7); sink.byte(0); sink.byte(0);
     sink.bytes(palette);
-    // loop forever
-    sink.byte(0x21); sink.byte(0xff); sink.byte(11); sink.text('NETSCAPE2.0'); sink.byte(3); sink.byte(1); sink.word(0); sink.byte(0);
+    // loop forever (a GIF with no loop extension plays once)
+    if (loop) { sink.byte(0x21); sink.byte(0xff); sink.byte(11); sink.text('NETSCAPE2.0'); sink.byte(3); sink.byte(1); sink.word(0); sink.byte(0); }
     this.delay = Math.max(2, Math.round(delayMs / 10));
   }
   private delay: number;

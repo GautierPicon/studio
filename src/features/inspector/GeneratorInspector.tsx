@@ -1,7 +1,9 @@
 import { RotateCcw, Shuffle } from 'lucide-react';
+import { paramsAtTime } from '../../core/animation/keyframes';
 import { GENERATOR_BY_ID, createDefaultParams } from '../../core/generators';
 import { isPaperLayer } from '../../core/export/exportArtwork';
 import { useEditorStore } from '../../store/editorStore';
+import { useView } from '../canvas/viewStore';
 import { Section, SelectField } from '../../ui/fields';
 import { Button, IconButton } from '../../ui/primitives';
 import type { DesignLayer } from '../../types/design';
@@ -17,7 +19,10 @@ const ECLIPSE_STOPS = ['color1', 'color2', 'color3', 'highlight'];
 
 export function GeneratorInspector({ artwork }: { artwork?: DesignLayer }) {
   const generatorId = useEditorStore((state) => state.generator);
-  const params = useEditorStore((state) => state.params);
+  const storedParams = useEditorStore((state) => state.params);
+  const tracks = useEditorStore((state) => state.animation?.tracks);
+  const time = useView((state) => state.time);
+  const params = paramsAtTime(storedParams, tracks, time);
   const locks = useEditorStore((state) => state.locks);
   const layers = useEditorStore((state) => state.layers);
   const toggleLock = useEditorStore((state) => state.toggleLock);

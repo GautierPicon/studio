@@ -1,4 +1,5 @@
 import { GENERATOR_BY_ID } from '../generators';
+import { isTrack, sortedTrack, type Track } from './keyframes';
 import type { GeneratorId, ParameterValues } from '../../types/design';
 
 /** Versioned so the animation model can change without breaking saved designs. */
@@ -25,11 +26,15 @@ export interface AnimationSettings {
   /** Loop length in seconds. The last frame flows straight back into the first. */
   duration: number;
   fps: number;
+  /** True: the timeline repeats and its last frame flows into the first. False: it plays once and holds the final state. */
+  loop: boolean;
+  /** Keyframed generator parameters, by parameter id. */
+  tracks?: Record<string, Track>;
   /** Re-seed film grain every frame, like a real strip of film. Off by default: the noise stays still while the picture moves. */
   grain: boolean;
 }
 
-export const DEFAULT_ANIMATION: AnimationSettings = { version: ANIMATION_VERSION, style: 'drift', amount: 0.4, flow: 0.6, duration: 8, fps: 24, grain: false };
+export const DEFAULT_ANIMATION: AnimationSettings = { version: ANIMATION_VERSION, style: 'drift', amount: 0.4, flow: 0.6, duration: 8, fps: 24, loop: true, grain: false };
 
 /** One-click starting points. They set the feel; every value stays editable afterwards. */
 export const MOTION_PRESETS: { id: string; label: string; values: Partial<AnimationSettings> }[] = [
@@ -52,8 +57,10 @@ const GENERATORS_AT_REST: GeneratorId[] = ['paper'];
 const FLOW_SCALE: Partial<Record<GeneratorId, number>> = { contour: 0.1, midnight: 1.6, horizon: 1.8, mesh: 1.5 };
 
 export const frameCount = (settings: AnimationSettings) => Math.max(2, Math.round(settings.duration * settings.fps));
+/** Position in the loop for the whole-picture motion: wraps when looping, holds the end when playing once. */
+export const phaseAtTime = (time: number, settings: AnimationSettings) => (settings.loop ? ((time / settings.duration) % 1 + 1) % 1 : Math.max(0, Math.min(1, time / settings.duration)));
 /** Position in the loop, 0 ≤ phase < 1. */
-export const phaseOfFrame = (frame: number, frames: number) => (frame % frames) / frames;
+export const phaseOfFrame = (frame: number, frames: number, loop = true) => (loop ? (frame % frames) / frames : Math.min(frame, frames - 1) / Math.max(1, frames - 1));
 
 /**
  * Parameters at a point in the loop. Every term is sin(2π·phase + offset) − sin(offset), so it is exactly
@@ -104,6 +111,16 @@ export function normalizeAnimation(value: unknown): { ok: true; animation: Anima
     flow: number('flow', 0, 1, DEFAULT_ANIMATION.flow),
     duration: number('duration', ANIMATION_LIMITS.duration.min, ANIMATION_LIMITS.duration.max, DEFAULT_ANIMATION.duration),
     fps: Math.round(number('fps', ANIMATION_LIMITS.fps.min, ANIMATION_LIMITS.fps.max, DEFAULT_ANIMATION.fps)),
+    loop: typeof input.loop === 'boolean' ? input.loop : DEFAULT_ANIMATION.loop,
     grain: typeof input.grain === 'boolean' ? input.grain : DEFAULT_ANIMATION.grain,
+    ...normalizeTracks(input.tracks),
   } };
+}
+
+/** Parameter tracks from stored data: only well-formed numeric tracks survive, in time order. */
+function normalizeTracks(value: unknown): { tracks?: Record<string, Track> } {
+  if (!value || typeof value !== 'object') return {};
+  const tracks: Record<string, Track> = {};
+  for (const [key, track] of Object.entries(value)) if (isTrack(track) && track.length > 0) tracks[key] = sortedTrack(track);
+  return Object.keys(tracks).length ? { tracks } : {};
 }

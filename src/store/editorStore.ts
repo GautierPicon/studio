@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import { isPaperLayer } from '../core/export/exportArtwork';
 import { createDefaultParams, GENERATOR_BY_ID, mergePreset } from '../core/generators';
-import type { AnimationSettings } from '../core/animation/motion';
+import { LAYER_TRACKS, upsertKeyframe, type LayerKeyframes, type LayerTrackId, type Track } from '../core/animation/keyframes';
+import { DEFAULT_ANIMATION, type AnimationSettings } from '../core/animation/motion';
+import { useView } from '../features/canvas/viewStore';
 import type { PrintFinish } from '../core/print/printFinish';
 import { createLayer } from '../core/layers/layers';
 import { ancestorsOf, withDescendants } from '../core/layers/tree';
@@ -47,6 +49,12 @@ interface EditorState extends Snapshot {
   setPaperBackground: (presetId: string | null) => void;
   setPrintFinish: (next: PrintFinish | null, history?: boolean) => void;
   setAnimation: (next: AnimationSettings | null, history?: boolean) => void;
+  /** Replaces one keyframed property of a layer; null or an empty track removes it. */
+  setLayerTrack: (layerId: string, property: LayerTrackId, track: Track | null, history?: boolean) => void;
+  /** Replaces all of a layer's keyframes at once (used by the animate in / out presets and Clear). */
+  setLayerKeyframes: (layerId: string, keyframes: LayerKeyframes | undefined, history?: boolean) => void;
+  /** Replaces one keyframed generator parameter; null or an empty track removes it. */
+  setParamTrack: (paramId: string, track: Track | null, history?: boolean) => void;
   updateLayer: (id: string, values: Partial<DesignLayer>, history?: boolean) => void;
   beginEdit: () => void;
   selectLayer: (id: string) => void;
@@ -97,6 +105,26 @@ const initial: Snapshot = {
   animation: null,
 };
 
+/**
+ * A value that has keyframes is edited by keyframing it: the change lands as a keyframe at the playhead,
+ * and the stored resting value is left alone. Everything else is edited in place.
+ */
+function keyLayerPatch(layer: DesignLayer, patch: Partial<DesignLayer>, time: number): Partial<DesignLayer> {
+  const tracks = layer.keyframes;
+  if (!tracks) return patch;
+  const next: Partial<DesignLayer> = { ...patch };
+  let keyframes: LayerKeyframes | undefined;
+  for (const { id } of LAYER_TRACKS) {
+    const value = patch[id];
+    const track = tracks[id];
+    if (typeof value !== 'number' || !track || track.length === 0) continue;
+    keyframes ??= { ...tracks };
+    keyframes[id] = upsertKeyframe(track, time, value);
+    delete next[id];
+  }
+  return keyframes ? { ...next, keyframes } : next;
+}
+
 /** Removes layers and their descendants, and clears masks that pointed at anything removed. */
 function withoutLayers(layers: DesignLayer[], ids: string[]): DesignLayer[] {
   const gone = new Set(withDescendants(layers, ids));
@@ -126,7 +154,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
     setGenerator: (generator) => {
       const layerName = `${GENERATOR_BY_ID[generator].name} · Artwork`;
       const layers = get().layers.map((layer) => layer.kind === 'artwork' ? { ...layer, name: layerName } : layer);
-      commit({ generator, seed: randomSeed(), params: createDefaultParams(generator), layers });
+      // keyframes name this generator's parameters, so they don't carry over to another one
+      const { animation } = get();
+      const cleared = animation?.tracks ? (({ tracks: _tracks, ...rest }) => rest)(animation) : animation;
+      commit({ generator, seed: randomSeed(), params: createDefaultParams(generator), layers, animation: cleared });
     },
     applyPreset: (preset) => {
       const layerName = `${preset.name}`;
@@ -136,8 +167,20 @@ export const useEditorStore = create<EditorState>((set, get) => {
     setParam: (key, value) => commit({ params: { ...get().params, [key]: value } }),
     setParams: (values, history = true) => {
       const defined = Object.fromEntries(Object.entries(values).filter((entry): entry is [string, NonNullable<typeof entry[1]>] => entry[1] !== undefined));
-      if (history) commit({ params: { ...get().params, ...defined } });
-      else set((state) => ({ params: { ...state.params, ...defined } }));
+      // keyframed parameters are edited by keyframing them at the playhead
+      const animation = get().animation;
+      let tracks = animation?.tracks;
+      if (tracks) {
+        for (const key of Object.keys(defined)) {
+          const value = defined[key];
+          if (typeof value !== 'number' || !tracks[key]?.length) continue;
+          tracks = { ...tracks, [key]: upsertKeyframe(tracks[key], useView.getState().time, value) };
+          delete defined[key];
+        }
+      }
+      const keyed = tracks && tracks !== animation?.tracks && animation ? { animation: { ...animation, tracks } } : {};
+      if (history) commit({ params: { ...get().params, ...defined }, ...keyed });
+      else set((state) => ({ params: { ...state.params, ...defined }, ...keyed }));
     },
     randomize: (scope) => {
       const state = get();
@@ -211,7 +254,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       commit({ layers: [paper, ...rest.map((layer) => layer.kind === 'artwork' ? { ...layer, blendMode } : layer)] });
     },
     updateLayer: (layerId, values, history = true) => {
-      const layers = get().layers.map((layer) => layer.id === layerId ? { ...layer, ...values } : layer);
+      const time = useView.getState().time;
+      const layers = get().layers.map((layer) => layer.id === layerId ? { ...layer, ...keyLayerPatch(layer, values, time) } : layer);
       if (history) commit({ layers });
       else set({ layers });
     },
@@ -223,9 +267,32 @@ export const useEditorStore = create<EditorState>((set, get) => {
       return { selectedLayerIds: ids, selectedLayerId: ids[ids.length - 1] ?? '' };
     }),
     updateLayers: (patches, history = true) => {
-      const layers = get().layers.map((layer) => patches[layer.id] ? { ...layer, ...patches[layer.id] } : layer);
+      const time = useView.getState().time;
+      const layers = get().layers.map((layer) => patches[layer.id] ? { ...layer, ...keyLayerPatch(layer, patches[layer.id], time) } : layer);
       if (history) commit({ layers });
       else set({ layers });
+    },
+    setLayerKeyframes: (layerId, keyframes, history = true) => {
+      const empty = !keyframes || Object.values(keyframes).every((track) => !track || track.length === 0);
+      const layers = get().layers.map((layer) => (layer.id === layerId ? { ...layer, keyframes: empty ? undefined : keyframes } : layer));
+      if (history) commit({ layers });
+      else set({ layers });
+    },
+    setLayerTrack: (layerId, property, track, history = true) => {
+      const layer = get().layers.find((item) => item.id === layerId);
+      if (!layer) return;
+      const keyframes: LayerKeyframes = { ...layer.keyframes };
+      if (track && track.length) keyframes[property] = track;
+      else delete keyframes[property];
+      get().setLayerKeyframes(layerId, keyframes, history);
+    },
+    setParamTrack: (paramId, track, history = true) => {
+      const animation = get().animation ?? DEFAULT_ANIMATION;
+      const tracks = { ...animation.tracks };
+      if (track && track.length) tracks[paramId] = track;
+      else delete tracks[paramId];
+      const { tracks: _drop, ...rest } = animation;
+      get().setAnimation(Object.keys(tracks).length ? { ...rest, tracks } : rest, history);
     },
     reorderLayer: (layerId, targetId, above) => {
       const moving = get().layers.find((layer) => layer.id === layerId);
