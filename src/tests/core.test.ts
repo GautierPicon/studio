@@ -187,7 +187,7 @@ describe('colour and export helpers', () => {
     it('hides legacy generators from the generator list and preset library', () => {
       expect(GENERATORS.some((generator) => generator.id.endsWith('-v1'))).toBe(false);
       expect(allPresets().some((preset) => preset.generator.endsWith('-v1'))).toBe(false);
-      expect(GENERATORS.map((generator) => generator.id)).toEqual(['midnight', 'lunar', 'eclipse', 'solar', 'horizon', 'leak', 'paper']);
+      expect(GENERATORS.map((generator) => generator.id)).toEqual(['midnight', 'lunar', 'eclipse', 'solar', 'horizon', 'leak', 'aurora', 'contour', 'mesh', 'paper']);
     });
   });
 
@@ -228,9 +228,13 @@ describe('colour and export helpers', () => {
   });
 
   describe('print finish', () => {
-    it('ships eight finish presets that all validate', () => {
-      expect(FINISH_PRESETS.map((preset) => preset.name)).toEqual(['Editorial Matte', 'Folded Poster', 'Fine Art Print', 'Dark Edition', 'Screen Printed', 'Archive Print', 'Independent Magazine', 'Riso Edition']);
-      for (const preset of FINISH_PRESETS) expect(normalizePrintFinish(finishFromPreset(preset)).ok).toBe(true);
+    it('ships finish presets with unique ids that all validate and use known stocks', () => {
+      expect(FINISH_PRESETS.slice(0, 8).map((preset) => preset.name)).toEqual(['Editorial Matte', 'Folded Poster', 'Fine Art Print', 'Dark Edition', 'Screen Printed', 'Archive Print', 'Independent Magazine', 'Riso Edition']);
+      expect(new Set(FINISH_PRESETS.map((preset) => preset.id)).size).toBe(FINISH_PRESETS.length);
+      for (const preset of FINISH_PRESETS) {
+        expect(normalizePrintFinish(finishFromPreset(preset)).ok).toBe(true);
+        expect(GENERATOR_BY_ID.paper.presets.some((stock) => stock.id === finishFromPreset(preset).stock)).toBe(true);
+      }
     });
 
     it('rejects unknown versions, stocks, methods and non-finite values', () => {
