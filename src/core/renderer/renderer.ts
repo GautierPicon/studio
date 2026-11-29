@@ -26,7 +26,7 @@ const UNIFORM_DEFAULTS: Record<string, number> = {
   ...Object.fromEntries([0, 1, 2, 3].flatMap((index) => ['x', 'y', 'a', 'w', 'l', 'g'].map((key) => [`lk${index}${key}`, key === 'g' ? 0 : 0.5]))),
 };
 
-const GENERATOR_INDEX: Record<GeneratorId, number> = { midnight: 0, lunar: 1, eclipse: 2, solar: 3, horizon: 4, leak: 5, 'midnight-v1': 0, 'lunar-v1': 1, 'solar-v1': 3, paper: 6, aurora: 8, contour: 9, mesh: 10 };
+const GENERATOR_INDEX: Record<GeneratorId, number> = { midnight: 0, lunar: 1, eclipse: 2, solar: 3, horizon: 4, leak: 5, 'midnight-v1': 0, 'lunar-v1': 1, 'solar-v1': 3, paper: 6, aurora: 8, contour: 9, mesh: 10, ripple: 11, strata: 12, halftone: 13 };
 const COMBINED_ECLIPSE_TREATMENT = 5;
 const COMPOSITION_MODES: Record<GeneratorId, string[]> = {
   midnight: ['Atmospheric horizon', 'Curved planetary limb', 'Diffused light leak', 'Off-centre colour field', 'Abstract optical blur', 'Minimal monochromatic atmosphere'],
@@ -38,6 +38,9 @@ const COMPOSITION_MODES: Record<GeneratorId, string[]> = {
   aurora: [],
   contour: [],
   mesh: [],
+  ripple: [],
+  strata: [],
+  halftone: [],
   paper: [],
   'midnight-v1': ['Atmospheric horizon', 'Curved planetary limb', 'Diffused light leak', 'Off-centre colour field', 'Abstract optical blur', 'Minimal monochromatic atmosphere'],
   'lunar-v1': ['Total solar eclipse', 'Offset celestial body', 'Cropped planetary disc', 'Orbital alignment', 'Overlapping celestial bodies', 'Minimal astronomical diagram'],

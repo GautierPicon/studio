@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fragmentShaderFor, type ShaderVariant } from '../core/shaders/artwork';
 
-const VARIANTS: ShaderVariant[] = ['midnight', 'solar', 'horizon', 'leak', 'aurora', 'contour', 'mesh', 'eclipse', 'lunar', 'paper', 'print', 'legacy'];
+const VARIANTS: ShaderVariant[] = ['midnight', 'solar', 'horizon', 'leak', 'aurora', 'contour', 'mesh', 'ripple', 'strata', 'halftone', 'eclipse', 'lunar', 'paper', 'print', 'legacy'];
 /**
  * One shader holding every generator took long enough to compile (about 5 s even on software
  * rendering, far worse on some GPU drivers) to hang the page. Each generator is its own program;

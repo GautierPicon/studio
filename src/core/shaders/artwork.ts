@@ -6,7 +6,7 @@ import { MIDNIGHT_GLSL } from './midnight';
 import { PAPER_GLSL } from './paper';
 import { PRINT_GLSL } from './print';
 import { SOLAR_GLSL } from './solar';
-import { AURORA_GLSL, CONTOUR_GLSL, MESH_GLSL } from './studies';
+import { AURORA_GLSL, CONTOUR_GLSL, HALFTONE_GLSL, MESH_GLSL, RIPPLE_GLSL, STRATA_GLSL } from './studies';
 
 export const VERTEX_SHADER = `#version 300 es
 in vec2 aPosition;
@@ -20,7 +20,7 @@ void main() {
  * Every generator is its own program: the fragment shader is assembled from only the code that
  * generator needs. One shader holding all of them compiled slowly enough to hang some GPU drivers.
  */
-export type ShaderVariant = 'midnight' | 'solar' | 'horizon' | 'leak' | 'aurora' | 'contour' | 'mesh' | 'eclipse' | 'lunar' | 'paper' | 'print' | 'legacy';
+export type ShaderVariant = 'midnight' | 'solar' | 'horizon' | 'leak' | 'aurora' | 'contour' | 'mesh' | 'ripple' | 'strata' | 'halftone' | 'eclipse' | 'lunar' | 'paper' | 'print' | 'legacy';
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -266,6 +266,9 @@ const ANALOGUE_SCENES: Partial<Record<ShaderVariant, { blocks: string[]; call: s
   aurora: { blocks: [AURORA_GLSL], call: 'auroraScene(q, uv, aspect)' },
   contour: { blocks: [CONTOUR_GLSL], call: 'contourScene(q, uv, aspect)' },
   mesh: { blocks: [MESH_GLSL], call: 'meshScene(q, uv, aspect)' },
+  ripple: { blocks: [RIPPLE_GLSL], call: 'rippleScene(q, uv, aspect)' },
+  strata: { blocks: [STRATA_GLSL], call: 'strataScene(q, uv, aspect)' },
+  halftone: { blocks: [HALFTONE_GLSL], call: 'halftoneScene(q, uv, aspect)' },
 };
 
 /** Final colour for one variant: which main function runs. */

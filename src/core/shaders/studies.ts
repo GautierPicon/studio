@@ -99,3 +99,117 @@ vec3 meshScene(vec2 q, vec2 uv, float aspect) {
   return max(col, vec3(0.0));
 }
 `;
+
+// ---------- Ripple ----------
+
+export const RIPPLE_GLSL = `
+vec3 rippleRamp(float e) {
+  vec3 c = anLin(uPalette[0]);
+  c = mix(c, anLin(uPalette[1]), smoothstep(0.0, 0.4, e));
+  c = mix(c, anLin(uPalette[2]), smoothstep(0.3, 0.85, e));
+  c = mix(c, anLin(uPalette[3]), smoothstep(0.65, 1.35, e));
+  return mix(c, anLin(uHighlight), smoothstep(1.15, 2.2, e));
+}
+
+vec3 rippleScene(vec2 q, vec2 uv, float aspect) {
+  vec2 p = q + anWarp(q * 0.8 + 4.0, 1.0, 901.0) * u_distortion * 0.45;
+  vec2 focus = vec2((u_lightX - 0.5) * aspect, 0.5 - u_lightY);
+  float count = floor(u_shapeCount + 0.5);
+  float wavelength = mix(0.34, 0.05, clamp(u_rings, 0.0, 1.0));
+  float k = 6.2831853 / wavelength;
+  // the rings travel outward by exactly two wavelengths per loop, so the loop closes; they stand still when Flow is 0
+  float travel = uFlow > 0.0 ? uPhase * 2.0 : 0.0;
+  float reach = 0.55 + 2.4 * (1.0 - clamp(u_softness, 0.0, 1.0));
+  float h = 0.0;
+  float norm = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i);
+    if (fi > count - 0.5) break;
+    vec2 c = i == 0 ? focus : vec2((anHash(vec2(fi, 1.0), 903.0) - 0.5) * aspect * 0.9, (anHash(vec2(fi, 2.0), 905.0) - 0.5) * 0.9);
+    float r = length(p - c);
+    float decay = exp(-r * reach);
+    h += sin(k * r - 6.2831853 * travel + fi * 1.7) * decay;
+    norm += decay;
+  }
+  float level = 0.5 + 0.5 * h / max(norm, 0.35);
+  float crest = pow(clamp(level, 0.0, 1.0), 3.0);
+  float e = level * 0.9 + crest * u_glow * 1.1;
+  e *= 0.55 + 0.45 * exp(-length(p - focus) * 0.7);
+  vec3 hdr = rippleRamp(e);
+  hdr += anLin(uAccent) * 0.05 * (1.0 - level);
+  return max(hdr, vec3(0.0));
+}
+`;
+
+// ---------- Strata ----------
+
+export const STRATA_GLSL = `
+vec3 strataScene(vec2 q, vec2 uv, float aspect) {
+  vec2 p = rotate2(q, radians(u_lightDirection));
+  // two scales of ridge displace the bands, so the layers fold like sediment rather than ruled lines
+  float ridge = (anFbm(vec2(p.x * (0.8 + u_spread * 2.0), p.y * 0.35) + 3.0, vec2(1.0), 921.0) - 0.5) * u_distortion * 1.6
+              + (anFbm(vec2(p.x * 3.5, p.y * 1.2) + 9.0, vec2(1.0), 923.0) - 0.5) * u_distortion * 0.4;
+  float y = (p.y + ridge + 0.5) * mix(5.0, 30.0, clamp(u_rings, 0.0, 1.0));
+  float band = floor(y);
+  float within = fract(y);
+  vec3 c0 = anLin(uPalette[0]);
+  vec3 c1 = anLin(uPalette[1]);
+  vec3 c2 = anLin(uPalette[2]);
+  vec3 c3 = anLin(uPalette[3]);
+  vec3 c4 = anLin(uHighlight);
+  vec4 stops = vec4(0.25, 0.5, 0.75, 1.0);
+  vec3 here = anRamp5(anHash(vec2(band, 3.0), 931.0), c0, c1, c2, c3, c4, stops);
+  vec3 above = anRamp5(anHash(vec2(band + 1.0, 3.0), 931.0), c0, c1, c2, c3, c4, stops);
+  // each layer fades into the next across its upper edge; softness sets how far
+  vec3 col = mix(here, above, smoothstep(1.0 - 0.02 - 0.6 * u_softness, 1.0, within));
+  // light falls off down through each layer, and a thin shadow sits where one meets the next
+  col *= 1.0 - u_glow * 0.5 * within;
+  col *= 1.0 - 0.35 * u_glow * smoothstep(0.06, 0.0, within);
+  col += c4 * u_glow * 0.06 * smoothstep(0.9, 1.0, within);
+  return max(col, vec3(0.0));
+}
+`;
+
+// ---------- Halftone ----------
+
+export const HALFTONE_GLSL = `
+// Inverse of the film curve the analogue compositor applies, so printed colours land where they were chosen.
+vec3 halftoneUnfilm(vec3 c) {
+  vec3 k = vec3(1.1, 1.08, 1.04) * 1.125;
+  return -log(1.0 - min(c, vec3(0.985))) / k;
+}
+
+// One screen: dots on a grid rotated by 'angle', each sized by the field sampled at its own centre.
+float halftoneScreen(vec2 p, float angle, float pitch, float index, vec2 focus) {
+  vec2 pr = rotate2(p, angle);
+  vec2 cell = floor(pr / pitch);
+  vec2 centre = (cell + 0.5) * pitch;
+  vec2 at = rotate2(centre, -angle);
+  float field = anFbm(at * 1.2 + index * 7.0, vec2(1.0), 941.0 + index) + (0.5 - length(at - focus * (0.4 + 0.3 * index))) * 0.5 * (1.0 - u_softness);
+  float tone = smoothstep(0.28, 1.05, field + (u_glow - 0.5) * 0.4);
+  float radius = sqrt(tone) * pitch * 0.5;
+  float d = length(pr - centre);
+  float aa = pitch * 0.05;
+  return 1.0 - smoothstep(radius - aa, radius + aa, d);
+}
+
+vec3 halftoneScene(vec2 q, vec2 uv, float aspect) {
+  vec2 p = q + anWarp(q * 0.7 + 6.0, 1.0, 951.0) * u_distortion * 0.35;
+  vec2 focus = vec2((u_lightX - 0.5) * aspect, 0.5 - u_lightY);
+  float pitch = mix(0.085, 0.016, clamp(u_rings, 0.0, 1.0));
+  vec3 paper = anLin(uPalette[0]);
+  vec3 ink1 = anLin(uPalette[1]);
+  vec3 ink2 = anLin(uPalette[2]);
+  vec3 ink3 = anLin(uPalette[3]);
+  // inks multiply into a light sheet; on a dark sheet they are opaque light inks instead
+  float dark = 1.0 - step(0.25, dot(paper, vec3(0.2126, 0.7152, 0.0722)));
+  vec3 col = paper;
+  float c1 = halftoneScreen(p, radians(15.0), pitch, 0.0, focus);
+  float c2 = halftoneScreen(p, radians(75.0), pitch, 1.0, focus);
+  float c3 = halftoneScreen(p, radians(45.0), pitch, 2.0, focus) * 0.85;
+  col = mix(col * mix(vec3(1.0), ink1, c1), mix(col, ink1, c1), dark);
+  col = mix(col * mix(vec3(1.0), ink2, c2), mix(col, ink2, c2), dark);
+  col = mix(col * mix(vec3(1.0), ink3, c3), mix(col, ink3, c3), dark);
+  return halftoneUnfilm(max(col, vec3(0.0)));
+}
+`;

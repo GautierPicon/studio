@@ -59,7 +59,7 @@ const generators: GeneratorDefinition[] = [
   ...legacyGenerators,
 ];
 
-const GENERATOR_ORDER: GeneratorId[] = ['midnight', 'lunar', 'eclipse', 'solar', 'horizon', 'leak', 'aurora', 'contour', 'mesh', 'paper'];
+const GENERATOR_ORDER: GeneratorId[] = ['midnight', 'lunar', 'eclipse', 'solar', 'horizon', 'leak', 'aurora', 'contour', 'mesh', 'ripple', 'strata', 'halftone', 'paper'];
 export const GENERATORS = generators.filter((generator) => !(LEGACY_GENERATOR_IDS as readonly string[]).includes(generator.id)).sort((a, b) => GENERATOR_ORDER.indexOf(a.id) - GENERATOR_ORDER.indexOf(b.id));
 export const GENERATOR_BY_ID = Object.fromEntries(generators.map((generator) => [generator.id, generator])) as Record<GeneratorId, GeneratorDefinition>;
 

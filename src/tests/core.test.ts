@@ -187,7 +187,7 @@ describe('colour and export helpers', () => {
     it('hides legacy generators from the generator list and preset library', () => {
       expect(GENERATORS.some((generator) => generator.id.endsWith('-v1'))).toBe(false);
       expect(allPresets().some((preset) => preset.generator.endsWith('-v1'))).toBe(false);
-      expect(GENERATORS.map((generator) => generator.id)).toEqual(['midnight', 'lunar', 'eclipse', 'solar', 'horizon', 'leak', 'aurora', 'contour', 'mesh', 'paper']);
+      expect(GENERATORS.map((generator) => generator.id)).toEqual(['midnight', 'lunar', 'eclipse', 'solar', 'horizon', 'leak', 'aurora', 'contour', 'mesh', 'ripple', 'strata', 'halftone', 'paper']);
     });
   });
 

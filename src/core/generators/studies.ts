@@ -99,4 +99,82 @@ export const meshGenerator: GeneratorDefinition = {
   palettes: toPalettes(meshDefaults, meshRows),
 };
 
-export const studyGenerators = [auroraGenerator, contourGenerator, meshGenerator];
+// ---------- Ripple ----------
+
+const rippleDefaults: ParameterValues = {
+  ...GRADIENT_DEFAULTS, ...FINISH_DEFAULTS,
+  background: '#050a14', color1: '#0b2a55', color2: '#1f6fd0', color3: '#6fd0ff', highlight: '#f0fbff', accent: '#2a1a6a',
+  lightX: 0.42, lightY: 0.5, shapeCount: 2, rings: 0.5, distortion: 0.35, softness: 0.55, glow: 0.7, grain: 0.5,
+};
+const rippleRows: PresetRow[] = [
+  ['Still Water', 101004, {}],
+  ['Heat Haze', 101790, { background: '#120504', color1: '#4a0f0a', color2: '#d0481f', color3: '#ffb347', highlight: '#fff4dc', accent: '#3a1050', shapeCount: 3, rings: 0.4, distortion: 0.5, softness: 0.4, glow: 0.8 }],
+  ['Pond Light', 102366, { background: '#f2f4ee', color1: '#c7d8cf', color2: '#7fb0a0', color3: '#2f7a78', highlight: '#0d3a3c', accent: '#a8c8d0', shapeCount: 2, rings: 0.6, distortion: 0.25, softness: 0.7, glow: 0.5, grain: 0.35, vignette: 0.12 }],
+  ['Interference', 103011, { background: '#08060f', color1: '#241046', color2: '#7a3fd0', color3: '#e07ad8', highlight: '#fff0fb', accent: '#2a5a9a', shapeCount: 4, rings: 0.7, distortion: 0.2, softness: 0.3, glow: 1 }],
+];
+export const rippleGenerator: GeneratorDefinition = {
+  id: 'ripple', name: 'Ripple', description: 'Interfering waves of light',
+  defaults: rippleDefaults,
+  parameters: [
+    colour('background', 'Trough'), colour('color1', 'Low wave'), colour('color2', 'Mid wave'), colour('color3', 'High wave'), colour('highlight', 'Crest'), colour('accent', 'Depth tint'),
+    slider('lightX', 'Origin X', 'Composition', 0, 1), slider('lightY', 'Origin Y', 'Composition', 0, 1), slider('shapeCount', 'Wave sources', 'Geometry', 1, 4, 1), slider('rings', 'Ring density', 'Geometry', 0, 1),
+    slider('distortion', 'Ripple distortion', 'Geometry', 0, 1), slider('softness', 'Reach', 'Lighting', 0, 1), slider('glow', 'Crest light', 'Lighting', 0, 1.4),
+    ...finishParameters(),
+  ],
+  presets: toPresets('ripple', rippleRows),
+  palettes: toPalettes(rippleDefaults, rippleRows),
+};
+
+// ---------- Strata ----------
+
+const strataDefaults: ParameterValues = {
+  ...GRADIENT_DEFAULTS, ...FINISH_DEFAULTS,
+  background: '#1a1210', color1: '#5a3a2a', color2: '#b0714a', color3: '#e0b07a', highlight: '#f6e6c8', accent: '#2a1a14',
+  lightDirection: -6, spread: 0.45, rings: 0.4, distortion: 0.5, softness: 0.35, glow: 0.6, grain: 0.6, vignette: 0.25,
+};
+const strataRows: PresetRow[] = [
+  ['Canyon', 105002, {}],
+  ['Slate Tide', 105814, { background: '#0a1014', color1: '#1f3340', color2: '#4a6a7a', color3: '#9ab8c2', highlight: '#e8f2f4', accent: '#10202a', rings: 0.5, softness: 0.5, distortion: 0.6, lightDirection: 4 }],
+  ['Rose Quartz', 106470, { background: '#f6e8e4', color1: '#e8b8b0', color2: '#d08a8e', color3: '#a85a6a', highlight: '#fff6f2', accent: '#c88a9a', rings: 0.3, softness: 0.65, distortion: 0.35, glow: 0.4, grain: 0.4, vignette: 0.1 }],
+  ['Basalt', 107133, { background: '#080808', color1: '#1c1c1e', color2: '#3a3a3e', color3: '#66666c', highlight: '#c8c8cc', accent: '#101012', rings: 0.65, softness: 0.2, distortion: 0.7, spread: 0.7, glow: 0.8 }],
+];
+export const strataGenerator: GeneratorDefinition = {
+  id: 'strata', name: 'Strata', description: 'Folded layers of sediment',
+  defaults: strataDefaults,
+  parameters: [
+    colour('background', 'Layer 1'), colour('color1', 'Layer 2'), colour('color2', 'Layer 3'), colour('color3', 'Layer 4'), colour('highlight', 'Layer 5'), colour('accent', 'Shadow tint'),
+    slider('lightDirection', 'Tilt', 'Composition', -45, 45, 1, '°'), slider('rings', 'Layer count', 'Geometry', 0, 1), slider('distortion', 'Folding', 'Geometry', 0, 1), slider('spread', 'Fold width', 'Geometry', 0.1, 1),
+    slider('softness', 'Layer blending', 'Lighting', 0, 1), slider('glow', 'Layer shading', 'Lighting', 0, 1.2),
+    ...finishParameters(),
+  ],
+  presets: toPresets('strata', strataRows),
+  palettes: toPalettes(strataDefaults, strataRows),
+};
+
+// ---------- Halftone ----------
+
+const halftoneDefaults: ParameterValues = {
+  ...GRADIENT_DEFAULTS, ...FINISH_DEFAULTS,
+  background: '#f4efe4', color1: '#d6336c', color2: '#1c7ed6', color3: '#f2c200', highlight: '#ffffff', accent: '#000000',
+  lightX: 0.55, lightY: 0.42, rings: 0.45, distortion: 0.4, softness: 0.5, glow: 0.5, grain: 0.3, vignette: 0.1, contrast: 1,
+};
+const halftoneRows: PresetRow[] = [
+  ['Pop Screen', 109003, {}],
+  ['Newsprint', 109770, { background: '#e8e2d2', color1: '#1a1a1a', color2: '#e8e2d2', color3: '#e8e2d2', rings: 0.55, distortion: 0.3, softness: 0.6, glow: 0.45, grain: 0.45 }],
+  ['Riso Duo', 110391, { background: '#f6f1e6', color1: '#ff5a8a', color2: '#2a50d8', color3: '#f6f1e6', rings: 0.5, distortion: 0.5, softness: 0.4, glow: 0.55 }],
+  ['Night Print', 111128, { background: '#10121a', color1: '#ffb347', color2: '#ff5a8a', color3: '#6fd0ff', rings: 0.4, distortion: 0.55, softness: 0.55, glow: 0.65, grain: 0.35, vignette: 0.2 }],
+];
+export const halftoneGenerator: GeneratorDefinition = {
+  id: 'halftone', name: 'Halftone', description: 'Printed dot screens',
+  defaults: halftoneDefaults,
+  parameters: [
+    colour('background', 'Paper'), colour('color1', 'Ink 1'), colour('color2', 'Ink 2'), colour('color3', 'Ink 3'),
+    slider('lightX', 'Focus X', 'Composition', 0, 1), slider('lightY', 'Focus Y', 'Composition', 0, 1), slider('rings', 'Dot density', 'Geometry', 0, 1), slider('distortion', 'Warp', 'Geometry', 0, 1),
+    slider('softness', 'Even tone', 'Lighting', 0, 1), slider('glow', 'Coverage', 'Lighting', 0, 1),
+    ...finishParameters(),
+  ],
+  presets: toPresets('halftone', halftoneRows),
+  palettes: toPalettes(halftoneDefaults, halftoneRows),
+};
+
+export const studyGenerators = [auroraGenerator, contourGenerator, meshGenerator, rippleGenerator, strataGenerator, halftoneGenerator];
