@@ -106,6 +106,7 @@
 .guides i:last-child { left: 66.666%; }
 .selection { position: absolute; z-index: 2; border: 1px solid var(--accent); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); cursor: move; touch-action: none; outline: 0; }
 .handle { position: absolute; width: var(--handle-size); height: var(--handle-size); background: var(--bg-input); border: 1px solid var(--accent); border-radius: 2px; touch-action: none; transform: translate(-50%, -50%) scale(calc(1 / var(--zoom, 1))); }
+@media (pointer: coarse) { .handle { width: var(--handle-size-touch); height: var(--handle-size-touch); } .handle.rotate { margin-top: calc(-34px / var(--zoom, 1)); } }
 .handle.nw { left: 0; top: 0; cursor: nwse-resize; }
 .handle.se { left: 100%; top: 100%; cursor: nwse-resize; }
 .handle.ne { left: 100%; top: 0; cursor: nesw-resize; }

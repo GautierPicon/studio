@@ -18,6 +18,8 @@ const RES_STEP = 128;
 const PREVIEW_FILL = 0.88;
 /** Smallest tap target for a layer, in artboard px. */
 const HIT_MIN = 28;
+/** Same, for finger taps (screen px). */
+const HIT_MIN_TOUCH = 44;
 /** Screen px within which a dragged layer locks to guides. */
 const SNAP_PX = 6;
 /** Snap step for rotating with Shift held, in degrees. */
@@ -55,7 +57,7 @@ function outlineBox(layer: DesignLayer, display: { width: number; height: number
 const pickable = (layer: DesignLayer) => layer.visible && layer.kind !== 'artwork' && layer.kind !== 'texture' && layer.kind !== 'solid' && !isPaperLayer(layer);
 
 /** Topmost pickable layer under a point given in artboard display px. */
-function layerAt(layers: DesignLayer[], display: { width: number; height: number; scale: number }, px: number, py: number) {
+function layerAt(layers: DesignLayer[], display: { width: number; height: number; scale: number }, px: number, py: number, minSize = HIT_MIN) {
   for (let index = layers.length - 1; index >= 0; index--) {
     const layer = layers[index];
     if (!pickable(layer)) continue;
@@ -65,7 +67,7 @@ function layerAt(layers: DesignLayer[], display: { width: number; height: number
     const dy = py - layer.y * display.height;
     const lx = dx * Math.cos(angle) - dy * Math.sin(angle);
     const ly = dx * Math.sin(angle) + dy * Math.cos(angle);
-    if (Math.abs(lx) <= Math.max(box.width, HIT_MIN) / 2 && Math.abs(ly) <= Math.max(box.height, HIT_MIN) / 2) return layer;
+    if (Math.abs(lx) <= Math.max(box.width, minSize) / 2 && Math.abs(ly) <= Math.max(box.height, minSize) / 2) return layer;
   }
   return undefined;
 }
@@ -95,11 +97,14 @@ export function CanvasWorkspace() {
   const [guides, setGuides] = useState<Guides>(NO_GUIDES);
   const transforming = useRef<{ mode: 'scale' | 'rotate'; id: string; cx: number; cy: number; distance: number; angle: number; scale: number; rotation: number } | null>(null);
   type Gesture =
-    | { kind: 'pan'; x: number; y: number; panX: number; panY: number }
+    | { kind: 'pan'; x: number; y: number; panX: number; panY: number; moved: boolean; tapDeselects?: boolean }
+    | { kind: 'pinch'; distance: number; midX: number; midY: number }
     | { kind: 'drag'; startX: number; startY: number; items: { id: string; x: number; y: number }[]; box: ReturnType<typeof unionBox>; moved: boolean; collapseTo?: string }
     | { kind: 'marquee'; x: number; y: number; additive: boolean; moved: boolean };
   const gesture = useRef<Gesture | null>(null);
   const spaceDown = useRef(false);
+  /** Touch pointers currently down, for two-finger pan and pinch. */
+  const touches = useRef(new Map<number, { x: number; y: number }>());
   const marqueeRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
   const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const selectedIds = useEditorStore((state) => state.selectedLayerIds);
@@ -250,8 +255,18 @@ export function CanvasWorkspace() {
     const target = event.target as HTMLElement;
     if (fullPreview || target.closest('.toolbar, .renderer-error, .exit-preview, .handle')) return;
     event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.pointerType === 'touch') {
+      touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (touches.current.size === 2) {
+        // a second finger turns whatever the first started into a pinch / two-finger pan
+        const [a, b] = [...touches.current.values()];
+        gesture.current = { kind: 'pinch', distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2 };
+        setMarquee(null);
+        return;
+      }
+    }
     if (event.button === 1 || spaceDown.current) {
-      gesture.current = { kind: 'pan', x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
+      gesture.current = { kind: 'pan', x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y, moved: false };
       return;
     }
     if (event.button !== 0) return;
@@ -259,7 +274,12 @@ export function CanvasWorkspace() {
     // pressing the selection box moves everything selected
     if (target.closest('.selection')) { beginDrag(event, selectedLayers); return; }
     const point = artboardPoint(event);
-    const hit = point ? layerAt(layers, display, point.x, point.y) : undefined;
+    const hit = point ? layerAt(layers, display, point.x, point.y, (event.pointerType === 'touch' ? HIT_MIN_TOUCH : HIT_MIN) / zoom) : undefined;
+    if (!hit && event.pointerType === 'touch') {
+      // no mouse to marquee with: dragging empty space pans, tapping it deselects
+      gesture.current = { kind: 'pan', x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y, moved: false, tapDeselects: true };
+      return;
+    }
     if (!hit) {
       const rect = event.currentTarget.getBoundingClientRect();
       gesture.current = { kind: 'marquee', x: event.clientX - rect.left, y: event.clientY - rect.top, additive: event.shiftKey, moved: false };
@@ -272,9 +292,29 @@ export function CanvasWorkspace() {
   };
 
   const stageMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'touch' && touches.current.has(event.pointerId)) touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const active = gesture.current;
     if (!active) return;
-    if (active.kind === 'pan') { useView.getState().setPan({ x: active.panX + event.clientX - active.x, y: active.panY + event.clientY - active.y }); return; }
+    if (active.kind === 'pinch') {
+      if (touches.current.size < 2) return;
+      const [a, b] = [...touches.current.values()];
+      const distance = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const view = useView.getState();
+      view.zoomBy(distance / active.distance, { x: midX - rect.left - rect.width / 2, y: midY - rect.top - rect.height / 2 });
+      const { pan: current } = useView.getState();
+      view.setPan({ x: current.x + midX - active.midX, y: current.y + midY - active.midY });
+      gesture.current = { kind: 'pinch', distance, midX, midY };
+      return;
+    }
+    if (active.kind === 'pan') {
+      if (!active.moved && Math.hypot(event.clientX - active.x, event.clientY - active.y) <= TAP_SLOP) return;
+      active.moved = true;
+      useView.getState().setPan({ x: active.panX + event.clientX - active.x, y: active.panY + event.clientY - active.y });
+      return;
+    }
     if (active.kind === 'marquee') {
       const rect = event.currentTarget.getBoundingClientRect();
       const x = event.clientX - rect.left;
@@ -308,14 +348,18 @@ export function CanvasWorkspace() {
     useEditorStore.getState().updateLayers(Object.fromEntries(active.items.map((item) => [item.id, { x: clamp(item.x + cx - box.x), y: clamp(item.y + cy - box.y) }])), false);
   };
 
-  const stageUp = () => {
+  const stageUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'touch') touches.current.delete(event.pointerId);
     const active = gesture.current;
+    // lifting one finger of a pinch ends it; the remaining finger must not start a drag
+    if (active?.kind === 'pinch') { if (touches.current.size === 0) gesture.current = null; return; }
     gesture.current = null;
     transforming.current = null;
     setGuides(NO_GUIDES);
     setMarquee(null);
     if (!active) return;
     const store = useEditorStore.getState();
+    if (active.kind === 'pan' && active.tapDeselects && !active.moved) store.selectLayer('');
     if (active.kind === 'drag' && !active.moved && active.collapseTo) store.selectLayer(active.collapseTo);
     if (active.kind === 'marquee') {
       if (!active.moved) { if (!active.additive) store.selectLayer(''); return; }
