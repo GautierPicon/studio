@@ -38,6 +38,7 @@ uniform float uSeedHigh;
 uniform float uPhase;
 uniform int uMotionStyle;
 uniform float uMotionAmount;
+uniform float uFlow;
 uniform vec2 uGrainShift;
 uniform vec3 uPalette[4];
 uniform float u_horizon;
@@ -230,6 +231,17 @@ vec3 sampleGradient(float position) {
   return mixOklab(p2, p3, smoothstep(u_stop2, u_stop3, t));
 }
 
+
+// How far each noise octave has travelled round its loop. Every octave moves on a closed path in noise
+// space at its own speed and direction, so the field boils and drifts instead of sliding rigidly. The
+// offset is zero at phase 0 (frame 0 is the still design) and periodic (the last frame meets the first).
+vec2 flowOffset(float k) {
+  if (uFlow <= 0.0) return vec2(0.0);
+  float t = 6.2831853 * uPhase;
+  float a0 = k * 2.1 + 0.7;
+  float a = a0 + t * (mod(k, 2.0) < 0.5 ? 1.0 : 2.0) * (mod(k, 3.0) < 1.5 ? 1.0 : -1.0);
+  return uFlow * (0.55 - 0.08 * k) * (vec2(cos(a), sin(a)) - vec2(cos(a0), sin(a0)));
+}
 `;
 
 const MOTION = `

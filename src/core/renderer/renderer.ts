@@ -82,7 +82,7 @@ export interface RenderConfig {
   print?: boolean;
   /** Position in an animation loop, 0 ≤ phase < 1, and how the whole picture moves through it. */
   phase?: number;
-  motion?: { style: number; amount: number };
+  motion?: { style: number; amount: number; flow: number };
   /** Pixel offset applied to film grain so each frame gets fresh grain. */
   grainShift?: [number, number];
 }
@@ -197,6 +197,7 @@ export class ArtworkRenderer {
     this.uniform1f('uPhase', config.phase ?? 0);
     this.uniform1i('uMotionStyle', config.motion?.style ?? -1);
     this.uniform1f('uMotionAmount', config.motion?.amount ?? 0);
+    this.uniform1f('uFlow', config.motion?.flow ?? 0);
     this.uniform2f('uGrainShift', config.grainShift?.[0] ?? 0, config.grainShift?.[1] ?? 0);
     this.uniform1i('uLegacy', config.generator.endsWith('-v1') ? 1 : 0);
     const seed = config.seed >>> 0;

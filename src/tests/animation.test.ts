@@ -68,6 +68,23 @@ describe('animation settings', () => {
     expect(animatedParams('midnight', params, 0.4, { ...DEFAULT_ANIMATION, amount: 0 })).toBe(params);
   });
 
+  it('drives texture evolution separately from whole-frame motion, evened out per generator', () => {
+    const settings = { ...DEFAULT_ANIMATION, flow: 0.5 };
+    expect(motionUniforms('aurora', settings).flow).toBe(0.5);
+    expect(motionUniforms('contour', settings).flow).toBeLessThan(motionUniforms('aurora', settings).flow);
+    expect(motionUniforms('midnight', settings).flow).toBeGreaterThan(motionUniforms('aurora', settings).flow);
+    expect(motionUniforms('paper', settings).flow).toBe(0);
+    // Still holds the frame but lets the texture evolve
+    expect(motionUniforms('aurora', { ...settings, style: 'still' })).toMatchObject({ style: -1, flow: 0.5 });
+  });
+
+  it('fills in flow for designs saved before it existed', () => {
+    const { flow, ...legacy } = DEFAULT_ANIMATION;
+    expect(flow).toBeGreaterThan(0);
+    expect(normalizeAnimation(legacy)).toMatchObject({ ok: true, animation: { flow: DEFAULT_ANIMATION.flow } });
+    expect(normalizeAnimation({ ...legacy, flow: 7 })).toMatchObject({ animation: { flow: 1 } });
+  });
+
   it('counts frames, wraps phases and gives each frame its own grain', () => {
     expect(frameCount({ ...DEFAULT_ANIMATION, duration: 8, fps: 24 })).toBe(192);
     expect(phaseOfFrame(192, 192)).toBe(0);

@@ -61,7 +61,7 @@ float anFbm(vec2 p, vec2 stretch, float stream) {
   float a = 0.5;
   p *= stretch;
   for (int i = 0; i < 4; i++) {
-    v += anNoise(p, stream + float(i) * 7.0) * a;
+    v += anNoise(p + flowOffset(float(i)), stream + float(i) * 7.0) * a;
     p = mat2(1.7, -1.1, 1.1, 1.7) * p;
     a *= 0.5;
   }

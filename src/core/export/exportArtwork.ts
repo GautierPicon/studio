@@ -20,7 +20,7 @@ export interface ExportConfig {
   /** Print Finish applied to the composition (or just the artwork layer). Never mutates the design. */
   print?: PrintFinish | null;
   /** One frame of an animation: the loop position, whole-picture motion and grain offset. `params` should already be animated. */
-  frame?: { phase: number; motion: { style: number; amount: number }; grainShift: [number, number] };
+  frame?: { phase: number; motion: { style: number; amount: number; flow: number }; grainShift: [number, number] };
 }
 
 /**

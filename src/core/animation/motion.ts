@@ -8,7 +8,7 @@ export const MOTION_STYLES = [
   { value: 'drift', label: 'Drift', hint: 'The whole picture flows slowly, as if breathing' },
   { value: 'breathe', label: 'Breathe', hint: 'A gentle swell in and out' },
   { value: 'sway', label: 'Sway', hint: 'A slight rocking turn' },
-  { value: 'still', label: 'Still', hint: 'Only the lights move' },
+  { value: 'still', label: 'Still', hint: 'The frame holds; only the light and texture evolve' },
 ] as const;
 export type MotionStyle = (typeof MOTION_STYLES)[number]['value'];
 
@@ -20,6 +20,8 @@ export interface AnimationSettings {
   style: MotionStyle;
   /** 0 – 1. Kept small on purpose: even 1 reads as slow and quiet. */
   amount: number;
+  /** 0 – 1. How much the light and texture inside the picture evolve, separate from how the whole frame moves. */
+  flow: number;
   /** Loop length in seconds. The last frame flows straight back into the first. */
   duration: number;
   fps: number;
@@ -27,7 +29,7 @@ export interface AnimationSettings {
   grain: boolean;
 }
 
-export const DEFAULT_ANIMATION: AnimationSettings = { version: ANIMATION_VERSION, style: 'drift', amount: 0.4, duration: 8, fps: 24, grain: false };
+export const DEFAULT_ANIMATION: AnimationSettings = { version: ANIMATION_VERSION, style: 'drift', amount: 0.4, flow: 0.6, duration: 8, fps: 24, grain: false };
 
 export const ANIMATION_LIMITS = { duration: { min: 2, max: 30 }, fps: { min: 6, max: 60 } } as const;
 
@@ -36,6 +38,11 @@ const DRIFTING = ['lightX', 'lightY', 'lightDirection', 'horizon', 'curve', 'ang
 /** How far a drifting parameter travels, as a share of its range at amount 1. */
 const DRIFT_RANGE = 0.05;
 const GENERATORS_AT_REST: GeneratorId[] = ['paper'];
+/**
+ * Evens out how much each generator's texture evolves at the same Flow setting. Contour's lines jump
+ * with the smallest change to its field, while Midnight and Horizon are built from broad, calm shapes.
+ */
+const FLOW_SCALE: Partial<Record<GeneratorId, number>> = { contour: 0.1, midnight: 1.6, horizon: 1.8, mesh: 1.5 };
 
 export const frameCount = (settings: AnimationSettings) => Math.max(2, Math.round(settings.duration * settings.fps));
 /** Position in the loop, 0 ≤ phase < 1. */
@@ -61,8 +68,9 @@ export function animatedParams(generator: GeneratorId, params: ParameterValues, 
 }
 
 /** What the shader needs for the whole-picture motion. */
-export function motionUniforms(generator: GeneratorId, settings: AnimationSettings): { style: number; amount: number } {
-  return { style: GENERATORS_AT_REST.includes(generator) ? -1 : STYLE_INDEX[settings.style], amount: settings.amount };
+export function motionUniforms(generator: GeneratorId, settings: AnimationSettings): { style: number; amount: number; flow: number } {
+  const still = GENERATORS_AT_REST.includes(generator);
+  return { style: still ? -1 : STYLE_INDEX[settings.style], amount: settings.amount, flow: still ? 0 : settings.flow * (FLOW_SCALE[generator] ?? 1) };
 }
 
 /** Pixel offset that gives each frame its own grain; frame 0 is unshifted so it matches the still design. */
@@ -86,6 +94,7 @@ export function normalizeAnimation(value: unknown): { ok: true; animation: Anima
     version: ANIMATION_VERSION,
     style: input.style as MotionStyle,
     amount: number('amount', 0, 1, DEFAULT_ANIMATION.amount),
+    flow: number('flow', 0, 1, DEFAULT_ANIMATION.flow),
     duration: number('duration', ANIMATION_LIMITS.duration.min, ANIMATION_LIMITS.duration.max, DEFAULT_ANIMATION.duration),
     fps: Math.round(number('fps', ANIMATION_LIMITS.fps.min, ANIMATION_LIMITS.fps.max, DEFAULT_ANIMATION.fps)),
     grain: typeof input.grain === 'boolean' ? input.grain : DEFAULT_ANIMATION.grain,

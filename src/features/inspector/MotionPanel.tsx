@@ -21,6 +21,8 @@ export function MotionPanel() {
     <SelectField label="Movement" value={settings.style} options={MOTION_STYLES.map(({ value, label }) => ({ value, label }))} onChange={(value) => change({ style: value })} />
     {style && <p className="field-hint">{style.hint}</p>}
     <SliderField label="Amount" value={settings.amount} min={0} max={1} step={0.01} scale={100} suffix="%" onBegin={() => useEditorStore.getState().beginEdit()} onChange={(amount) => setAnimation({ ...settings, amount }, false)} />
+    <SliderField label="Flow" value={settings.flow} min={0} max={1} step={0.01} scale={100} suffix="%" onBegin={() => useEditorStore.getState().beginEdit()} onChange={(flow) => setAnimation({ ...settings, flow }, false)} />
+    <p className="field-hint">Flow evolves the light and texture inside the picture; Amount moves the whole frame.</p>
     <div className="field-pair">
       <NumberField label="Loop" value={settings.duration} min={ANIMATION_LIMITS.duration.min} max={ANIMATION_LIMITS.duration.max} suffix="s" onChange={(duration) => change({ duration })} />
       <NumberField label="Frame rate" value={settings.fps} min={ANIMATION_LIMITS.fps.min} max={ANIMATION_LIMITS.fps.max} suffix="fps" onChange={(fps) => change({ fps: Math.round(fps) })} />
