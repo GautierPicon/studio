@@ -1,15 +1,31 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
-import { ChevronDown, Copy, Dices, Grid3x3, Magnet, Maximize2, Minus, Plus, Shuffle } from 'lucide-react';
+import { AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignHorizontalJustifyCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, AlignVerticalJustifyCenter, ChevronDown, Copy, Dices, Grid3x3, Magnet, Maximize2, Minus, Plus, Shuffle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { SECTION_ORDER } from '../../core/generators/sections';
 import { useEditorStore, type RandomizeScope } from '../../store/editorStore';
 import { IconButton } from '../../ui/primitives';
 import { toast } from '../../ui/toast';
+import type { AlignMode, DistributeAxis } from './snapping';
 import { useView, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP } from './viewStore';
 import { useDialogs } from '../dialogs/dialogStore';
 
 /** Floating controls: randomise, seed, variations, zoom, and view aids. */
-export function CanvasToolbar() {
+const ALIGNMENTS: { mode: AlignMode; label: string; Icon: typeof AlignStartVertical }[] = [
+  { mode: 'left', label: 'Align left', Icon: AlignStartVertical },
+  { mode: 'centre', label: 'Align centre', Icon: AlignHorizontalJustifyCenter },
+  { mode: 'right', label: 'Align right', Icon: AlignEndVertical },
+  { mode: 'top', label: 'Align top', Icon: AlignStartHorizontal },
+  { mode: 'middle', label: 'Align middle', Icon: AlignVerticalJustifyCenter },
+  { mode: 'bottom', label: 'Align bottom', Icon: AlignEndHorizontal },
+];
+
+interface CanvasToolbarProps {
+  selectionCount: number;
+  onAlign: (mode: AlignMode) => void;
+  onDistribute: (axis: DistributeAxis) => void;
+}
+
+export function CanvasToolbar({ selectionCount, onAlign, onDistribute }: CanvasToolbarProps) {
   const seed = useEditorStore((state) => state.seed);
   const setSeed = useEditorStore((state) => state.setSeed);
   const { rendering, zoom, showGrid, snap, set: setView, zoomBy, resetView } = useView();
@@ -17,6 +33,13 @@ export function CanvasToolbar() {
   useEffect(() => setDraft(String(seed)), [seed]);
   const randomise = (scope: RandomizeScope) => { useEditorStore.getState().randomize(scope); toast(scope === 'all' ? 'Randomised' : `${scope} randomised`); };
   const commitSeed = () => { const value = Number(draft); if (Number.isFinite(value) && draft.trim() !== '') setSeed(value); else setDraft(String(seed)); };
+  if (selectionCount > 1) return <div className="toolbar" role="toolbar" aria-label="Align selection">
+    <span className="toolbar-label">{selectionCount} selected</span>
+    {ALIGNMENTS.map(({ mode, label, Icon }) => <IconButton key={mode} label={label} side="top" onClick={() => onAlign(mode)}><Icon size={14} /></IconButton>)}
+    <span className="toolbar-rule" />
+    <IconButton label="Distribute horizontally" side="top" onClick={() => onDistribute('x')}><AlignHorizontalDistributeCenter size={14} /></IconButton>
+    <IconButton label="Distribute vertically" side="top" onClick={() => onDistribute('y')}><AlignVerticalDistributeCenter size={14} /></IconButton>
+  </div>;
   return <div className="toolbar" role="toolbar" aria-label="Canvas">
     <span className={`status ${rendering ? 'busy' : ''}`} title={rendering ? 'Rendering' : 'Ready'} />
     <div className="split">

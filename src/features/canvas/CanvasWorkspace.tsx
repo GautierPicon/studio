@@ -6,7 +6,7 @@ import { ArtworkRenderer } from '../../core/renderer/renderer';
 import { useEditorStore } from '../../store/editorStore';
 import type { DesignLayer } from '../../types/design';
 import { CanvasToolbar } from './CanvasToolbar';
-import { NO_GUIDES, rotatedExtent, snapAxis, snapTargets, type Guides } from './snapping';
+import { alignBoxes, distributeBoxes, NO_GUIDES, rotatedExtent, snapAxis, snapTargets, unionBox, type AlignMode, type Box, type DistributeAxis, type Guides } from './snapping';
 import { GRID_DIVISIONS, ZOOM_MAX, ZOOM_MIN, useView } from './viewStore';
 
 /** Space around the artboard inside the viewport, in px. */
@@ -76,7 +76,6 @@ export function CanvasWorkspace() {
   const viewRef = useRef<HTMLDivElement>(null);
   const flatRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<ArtworkRenderer | null>(null);
-  const dragging = useRef<{ id: string; x: number; y: number; startX: number; startY: number; width: number; height: number } | null>(null);
   const [lingering, setLingering] = useState(false);
   const wasPreviewing = useRef(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -92,13 +91,18 @@ export function CanvasWorkspace() {
   const height = useEditorStore((state) => state.height);
   const layers = useEditorStore((state) => state.layers);
   const printFinish = useEditorStore((state) => state.printFinish);
-  const selectedLayerId = useEditorStore((state) => state.selectedLayerId);
   const { fullPreview, zoom, pan, showGrid, set: setView } = useView();
   const [guides, setGuides] = useState<Guides>(NO_GUIDES);
   const transforming = useRef<{ mode: 'scale' | 'rotate'; id: string; cx: number; cy: number; distance: number; angle: number; scale: number; rotation: number } | null>(null);
-  const press = useRef({ x: 0, y: 0, moved: false });
-  const panning = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
-  const selectedLayer = layers.find((layer) => layer.id === selectedLayerId);
+  type Gesture =
+    | { kind: 'pan'; x: number; y: number; panX: number; panY: number }
+    | { kind: 'drag'; startX: number; startY: number; items: { id: string; x: number; y: number }[]; box: ReturnType<typeof unionBox>; moved: boolean; collapseTo?: string }
+    | { kind: 'marquee'; x: number; y: number; additive: boolean; moved: boolean };
+  const gesture = useRef<Gesture | null>(null);
+  const spaceDown = useRef(false);
+  const marqueeRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
+  const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const selectedIds = useEditorStore((state) => state.selectedLayerIds);
 
   const { display } = useMemo(() => {
     const margin = VIEW_MARGIN;
@@ -219,39 +223,127 @@ export function CanvasWorkspace() {
     return () => window.removeEventListener('elaris-asset-loaded', refresh);
   }, []);
 
-  const overlayLayer = selectedLayer && selectedLayer.kind !== 'artwork' && selectedLayer.kind !== 'texture' && !isPaperLayer(selectedLayer) ? selectedLayer : undefined;
+  const selectedLayers = layers.filter((layer) => selectedIds.includes(layer.id) && layer.kind !== 'artwork' && layer.kind !== 'texture' && !isPaperLayer(layer));
+  const overlayLayer = selectedLayers.length === 1 ? selectedLayers[0] : undefined;
   const outline = overlayLayer ? outlineBox(overlayLayer, display) : undefined;
 
-  const startDrag = (event: React.PointerEvent<HTMLDivElement>, layer: DesignLayer) => {
-    if (layer.locked) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    useEditorStore.getState().beginEdit();
-    dragging.current = { id: layer.id, x: layer.x, y: layer.y, startX: event.clientX, startY: event.clientY, width: display.width, height: display.height };
+  /** Layer bounds as fractions of the artboard, accounting for rotation. */
+  const boxOf = (layer: DesignLayer): Box => {
+    const extent = rotatedExtent(outlineBox(layer, display), layer.rotation);
+    return { id: layer.id, x: layer.x, y: layer.y, halfWidth: extent.width / display.width / 2, halfHeight: extent.height / display.height / 2 };
   };
-  const moveDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    const active = dragging.current;
+  const groupBox = selectedLayers.length > 1 ? unionBox(selectedLayers.map(boxOf)) : undefined;
+
+  const artboardPoint = (event: { clientX: number; clientY: number }) => {
+    const rect = wrapRef.current?.getBoundingClientRect();
+    return rect ? { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom } : undefined;
+  };
+
+  const beginDrag = (event: React.PointerEvent<HTMLDivElement>, targets: DesignLayer[], collapseTo?: string) => {
+    const movable = targets.filter((layer) => !layer.locked);
+    if (!movable.length) return;
+    useEditorStore.getState().beginEdit();
+    gesture.current = { kind: 'drag', startX: event.clientX, startY: event.clientY, items: movable.map(({ id, x, y }) => ({ id, x, y })), box: unionBox(movable.map(boxOf)), moved: false, collapseTo };
+  };
+
+  const stageDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (fullPreview || target.closest('.toolbar, .renderer-error, .exit-preview, .handle')) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.button === 1 || spaceDown.current) {
+      gesture.current = { kind: 'pan', x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
+      return;
+    }
+    if (event.button !== 0) return;
+    const store = useEditorStore.getState();
+    // pressing the selection box moves everything selected
+    if (target.closest('.selection')) { beginDrag(event, selectedLayers); return; }
+    const point = artboardPoint(event);
+    const hit = point ? layerAt(layers, display, point.x, point.y) : undefined;
+    if (!hit) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      gesture.current = { kind: 'marquee', x: event.clientX - rect.left, y: event.clientY - rect.top, additive: event.shiftKey, moved: false };
+      return;
+    }
+    if (event.shiftKey) { store.toggleSelect(hit.id); return; }
+    if (selectedIds.includes(hit.id) && selectedLayers.length > 1) { beginDrag(event, selectedLayers, hit.id); return; }
+    store.selectLayer(hit.id);
+    beginDrag(event, [hit]);
+  };
+
+  const stageMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const active = gesture.current;
     if (!active) return;
-    let dx = (event.clientX - active.startX) / (active.width * zoom);
-    let dy = (event.clientY - active.startY) / (active.height * zoom);
+    if (active.kind === 'pan') { useView.getState().setPan({ x: active.panX + event.clientX - active.x, y: active.panY + event.clientY - active.y }); return; }
+    if (active.kind === 'marquee') {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      if (!active.moved && Math.hypot(x - active.x, y - active.y) <= TAP_SLOP) return;
+      active.moved = true;
+      setMarquee({ left: Math.min(active.x, x), top: Math.min(active.y, y), width: Math.abs(x - active.x), height: Math.abs(y - active.y) });
+      return;
+    }
+    if (!active.moved && Math.hypot(event.clientX - active.startX, event.clientY - active.startY) <= TAP_SLOP) return;
+    active.moved = true;
+    const { box } = active;
+    let dx = (event.clientX - active.startX) / (display.width * zoom);
+    let dy = (event.clientY - active.startY) / (display.height * zoom);
     if (event.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
     const snapTo = (value: number) => (useView.getState().snap && !event.altKey ? Math.round(value * GRID_DIVISIONS) / GRID_DIVISIONS : value);
-    let x = Math.max(0, Math.min(1, snapTo(active.x + dx)));
-    let y = Math.max(0, Math.min(1, snapTo(active.y + dy)));
+    let cx = snapTo(box.x + dx);
+    let cy = snapTo(box.y + dy);
     const next: Guides = { x: [], y: [] };
-    const moving = useEditorStore.getState().layers.find((item) => item.id === active.id);
-    if (moving && !event.altKey) {
-      const extent = rotatedExtent(outlineBox(moving, display), moving.rotation);
-      const others = layers.filter((item) => item.id !== active.id && pickable(item)).map((layer) => ({ layer, extent: rotatedExtent(outlineBox(layer, display), layer.rotation) }));
-      const snappedX = snapAxis(x, extent.width / display.width / 2, snapTargets(others, 'x', display.width), SNAP_PX / (display.width * zoom));
-      const snappedY = snapAxis(y, extent.height / display.height / 2, snapTargets(others, 'y', display.height), SNAP_PX / (display.height * zoom));
-      x = snappedX.value; y = snappedY.value;
+    if (!event.altKey) {
+      const ids = active.items.map((item) => item.id);
+      const others = layers.filter((item) => !ids.includes(item.id) && pickable(item)).map((layer) => ({ layer, extent: rotatedExtent(outlineBox(layer, display), layer.rotation) }));
+      const snappedX = snapAxis(cx, box.halfWidth, snapTargets(others, 'x', display.width), SNAP_PX / (display.width * zoom));
+      const snappedY = snapAxis(cy, box.halfHeight, snapTargets(others, 'y', display.height), SNAP_PX / (display.height * zoom));
+      cx = snappedX.value; cy = snappedY.value;
       if (snappedX.line !== undefined) next.x.push(snappedX.line);
       if (snappedY.line !== undefined) next.y.push(snappedY.line);
     }
     setGuides(next);
-    useEditorStore.getState().updateLayer(active.id, { x, y }, false);
+    const clamp = (value: number) => Math.max(0, Math.min(1, value));
+    useEditorStore.getState().updateLayers(Object.fromEntries(active.items.map((item) => [item.id, { x: clamp(item.x + cx - box.x), y: clamp(item.y + cy - box.y) }])), false);
   };
+
+  const stageUp = () => {
+    const active = gesture.current;
+    gesture.current = null;
+    transforming.current = null;
+    setGuides(NO_GUIDES);
+    setMarquee(null);
+    if (!active) return;
+    const store = useEditorStore.getState();
+    if (active.kind === 'drag' && !active.moved && active.collapseTo) store.selectLayer(active.collapseTo);
+    if (active.kind === 'marquee') {
+      if (!active.moved) { if (!active.additive) store.selectLayer(''); return; }
+      const rect = marqueeRef.current;
+      const origin = wrapRef.current?.getBoundingClientRect();
+      const view = viewRef.current?.getBoundingClientRect();
+      if (!rect || !origin || !view) return;
+      const left = (view.left + rect.left - origin.left) / zoom;
+      const top = (view.top + rect.top - origin.top) / zoom;
+      const right = left + rect.width / zoom;
+      const bottom = top + rect.height / zoom;
+      const inside = layers.filter(pickable).filter((layer) => {
+        const box = boxOf(layer);
+        return box.x * display.width + box.halfWidth * display.width > left && box.x * display.width - box.halfWidth * display.width < right
+          && box.y * display.height + box.halfHeight * display.height > top && box.y * display.height - box.halfHeight * display.height < bottom;
+      }).map((layer) => layer.id);
+      store.setSelection(active.additive ? [...new Set([...selectedIds, ...inside])] : inside);
+    }
+  };
+  marqueeRef.current = marquee;
+
+  const alignSelection = (mode: AlignMode) => {
+    useEditorStore.getState().updateLayers(alignBoxes(selectedLayers.filter((layer) => !layer.locked).map(boxOf), mode));
+  };
+  const distributeSelection = (axis: DistributeAxis) => {
+    useEditorStore.getState().updateLayers(distributeBoxes(selectedLayers.filter((layer) => !layer.locked).map(boxOf), axis));
+  };
+
   // Wheel / pinch: ctrl or pinch zooms toward the cursor, plain scroll pans.
   useEffect(() => {
     const element = viewRef.current;
@@ -272,28 +364,7 @@ export function CanvasWorkspace() {
     return () => element.removeEventListener('wheel', onWheel);
   }, []);
 
-  const startPan = (event: React.PointerEvent<HTMLDivElement>) => {
-    press.current = { x: event.clientX, y: event.clientY, moved: false };
-    if (fullPreview || event.target !== event.currentTarget && !(event.target as HTMLElement).classList.contains('artboard-wrap')) return;
-    if (zoom === 1 && event.button !== 1) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    panning.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
-  };
-  const movePan = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > TAP_SLOP) press.current.moved = true;
-    const start = panning.current;
-    if (start) useView.getState().setPan({ x: start.panX + event.clientX - start.x, y: start.panY + event.clientY - start.y });
-  };
-  // Tap a layer to select it; tap anywhere else on the stage to deselect.
-  const tap = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (fullPreview || press.current.moved || (event.target as HTMLElement).closest('.toolbar, .renderer-error, .exit-preview, .handle')) return;
-    const rect = wrapRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const hit = layerAt(layers, display, (event.clientX - rect.left) / zoom, (event.clientY - rect.top) / zoom);
-    useEditorStore.getState().selectLayer(hit?.id ?? '');
-  };
-  const endPan = () => { panning.current = null; };
-  const endDrag = () => { dragging.current = null; transforming.current = null; setGuides(NO_GUIDES); };
+  const endDrag = () => { transforming.current = null; setGuides(NO_GUIDES); };
 
   // Corner handles scale about the layer centre; the top handle rotates.
   const startTransform = (event: React.PointerEvent<HTMLDivElement>, layer: DesignLayer, mode: 'scale' | 'rotate') => {
@@ -322,6 +393,21 @@ export function CanvasWorkspace() {
     }
   };
 
+  // Holding Space turns any drag into a pan.
+  useEffect(() => {
+    const set = (down: boolean) => (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || (event.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))) return;
+      spaceDown.current = down;
+      if (down) event.preventDefault();
+      viewRef.current?.classList.toggle('panning', down);
+    };
+    const onDown = set(true);
+    const onUp = set(false);
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => { window.removeEventListener('keydown', onDown); window.removeEventListener('keyup', onUp); };
+  }, []);
+
   // ⌘1: actual pixels. ⌘2: zoom to the selected layer.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -339,7 +425,7 @@ export function CanvasWorkspace() {
   });
   const exitFullPreview = () => setView({ fullPreview: false });
 
-  return <div ref={viewRef} className={`viewport ${fullPreview || lingering ? 'previewing' : ''} ${zoom !== 1 ? 'zoomed' : ''}`} onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} onClick={tap}>
+  return <div ref={viewRef} className={`viewport ${fullPreview || lingering ? 'previewing' : ''} `} onPointerDown={stageDown} onPointerMove={stageMove} onPointerUp={stageUp} onPointerCancel={stageUp}>
     <div className={`scrim ${fullPreview ? 'on' : ''}`} onClick={() => setView({ fullPreview: false })} />
     {!rendererError && <div ref={wrapRef} className={`artboard-wrap ${fullPreview || lingering ? 'lifted' : ''}`} style={{ width: display.width, height: display.height, transform: fullPreview ? `translate(${lift.x}px, ${lift.y}px) scale(${lift.scale})` : `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
       <div className="artboard" style={{ '--zoom': zoom } as React.CSSProperties}>
@@ -348,17 +434,20 @@ export function CanvasWorkspace() {
         {showGrid && !fullPreview && <div className="grid-overlay" style={{ '--grid-cells': GRID_DIVISIONS } as React.CSSProperties} />}
         {overlayLayer && outline && <div className={`selection ${overlayLayer.locked ? 'locked' : ''} ${overlayLayer.kind === 'solid' ? 'dashed' : ''}`} role="button" tabIndex={0} aria-label={`Move ${overlayLayer.name}`}
           style={{ left: `${overlayLayer.x * 100}%`, top: `${overlayLayer.y * 100}%`, width: outline.width, height: outline.height, transform: `translate(-50%, -50%) rotate(${overlayLayer.rotation}deg)` }}
-          onPointerDown={(event) => startDrag(event, overlayLayer)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+          >
           {!overlayLayer.locked && <>
             {HANDLES.map((corner) => <div key={corner} className={`handle ${corner}`} onPointerDown={(event) => startTransform(event, overlayLayer, 'scale')} onPointerMove={moveTransform} onPointerUp={endDrag} onPointerCancel={endDrag} />)}
             <div className="handle rotate" onPointerDown={(event) => startTransform(event, overlayLayer, 'rotate')} onPointerMove={moveTransform} onPointerUp={endDrag} onPointerCancel={endDrag} />
           </>}
         </div>}
+        {selectedLayers.length > 1 && selectedLayers.map((layer) => { const box = outlineBox(layer, display); return <div key={layer.id} className="selection ghost" style={{ left: `${layer.x * 100}%`, top: `${layer.y * 100}%`, width: box.width, height: box.height, transform: `translate(-50%, -50%) rotate(${layer.rotation}deg)` }} />; })}
+        {groupBox && <div className="selection group" aria-label="Move selection" style={{ left: `${(groupBox.x - groupBox.halfWidth) * 100}%`, top: `${(groupBox.y - groupBox.halfHeight) * 100}%`, width: `${groupBox.halfWidth * 200}%`, height: `${groupBox.halfHeight * 200}%` }} />}
         {guides.x.map((line) => <div key={`x${line}`} className="guide vertical" style={{ left: `${line * 100}%` }} />)}
         {guides.y.map((line) => <div key={`y${line}`} className="guide horizontal" style={{ top: `${line * 100}%` }} />)}
       </div>
     </div>}
+    {marquee && <div className="marquee" style={marquee} />}
     {rendererError && <div className="renderer-error"><h2>Preview unavailable</h2><p>{rendererError}</p><button type="button" className="btn primary" onClick={() => window.location.reload()}>Reload editor</button><small>Your work is autosaved on this device.</small></div>}
-    {fullPreview ? <button type="button" className="btn exit-preview" onClick={exitFullPreview}><X size={14} />Close</button> : <CanvasToolbar />}
+    {fullPreview ? <button type="button" className="btn exit-preview" onClick={exitFullPreview}><X size={14} />Close</button> : <CanvasToolbar selectionCount={selectedLayers.length} onAlign={alignSelection} onDistribute={distributeSelection} />}
   </div>;
 }

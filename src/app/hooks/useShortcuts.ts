@@ -24,17 +24,19 @@ export function useShortcuts(openFile: () => void) {
       else if (command && (key === '-' || key === '_')) { event.preventDefault(); useView.getState().zoomBy(1 / ZOOM_STEP); }
       else if (command && key === "'") { event.preventDefault(); useView.getState().set({ showGrid: !useView.getState().showGrid }); }
       else if (command && key === ';') { event.preventDefault(); useView.getState().set({ snap: !useView.getState().snap }); }
+      else if (command && key === 'a' && !typing(event.target)) { event.preventDefault(); store.setSelection(store.layers.filter((item) => item.kind !== 'artwork' && item.kind !== 'texture' && item.visible).map((item) => item.id)); }
       else if (command && key === '0') { event.preventDefault(); useView.getState().resetView(); }
       else if (key === 'escape') useView.getState().set({ fullPreview: false });
       else if (!command && !typing(event.target) && !document.querySelector('[role="dialog"]')) {
-        const layer = store.layers.find((item) => item.id === store.selectedLayerId);
-        if (!layer || layer.kind === 'artwork' || layer.locked) return;
-        if ((key === 'delete' || key === 'backspace') && store.layers.length > 1) { event.preventDefault(); store.deleteLayer(layer.id); }
+        const editable = store.layers.filter((item) => store.selectedLayerIds.includes(item.id) && item.kind !== 'artwork' && item.kind !== 'texture' && !item.locked);
+        if (!editable.length) return;
+        if ((key === 'delete' || key === 'backspace') && store.layers.length > editable.length) { event.preventDefault(); store.deleteLayers(editable.map((item) => item.id)); return; }
         const step = NUDGE * (event.shiftKey ? 10 : 1);
         const delta: Record<string, [number, number]> = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step] };
-        if (delta[key] && layer.kind !== 'texture') {
+        if (delta[key]) {
           event.preventDefault();
-          store.updateLayer(layer.id, { x: Math.max(0, Math.min(1, layer.x + delta[key][0])), y: Math.max(0, Math.min(1, layer.y + delta[key][1])) });
+          const clamp = (value: number) => Math.max(0, Math.min(1, value));
+          store.updateLayers(Object.fromEntries(editable.map((item) => [item.id, { x: clamp(item.x + delta[key][0]), y: clamp(item.y + delta[key][1]) }])));
         }
       }
     };
