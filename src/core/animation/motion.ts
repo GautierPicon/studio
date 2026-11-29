@@ -31,6 +31,13 @@ export interface AnimationSettings {
 
 export const DEFAULT_ANIMATION: AnimationSettings = { version: ANIMATION_VERSION, style: 'drift', amount: 0.4, flow: 0.6, duration: 8, fps: 24, grain: false };
 
+/** One-click starting points. They set the feel; every value stays editable afterwards. */
+export const MOTION_PRESETS: { id: string; label: string; values: Partial<AnimationSettings> }[] = [
+  { id: 'calm', label: 'Calm', values: { style: 'drift', amount: 0.3, flow: 0.45, duration: 12, grain: false } },
+  { id: 'alive', label: 'Alive', values: { style: 'drift', amount: 0.6, flow: 0.85, duration: 6, grain: false } },
+  { id: 'cinematic', label: 'Cinematic', values: { style: 'breathe', amount: 0.35, flow: 0.7, duration: 16, grain: true } },
+];
+
 export const ANIMATION_LIMITS = { duration: { min: 2, max: 30 }, fps: { min: 6, max: 60 } } as const;
 
 /** Parameters that drift with the loop when a generator has them. Positions and light, never colour. */

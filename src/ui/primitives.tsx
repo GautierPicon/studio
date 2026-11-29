@@ -27,7 +27,9 @@ export function Modal({ open, onOpenChange, title, children, width = 440, dismis
   return <Dialog.Root open={open} onOpenChange={(next) => { if (dismissible || next) onOpenChange(next); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="modal-scrim" />
-      <Dialog.Content className="modal" style={{ width }} aria-describedby={undefined}>
+      <Dialog.Content className="modal" style={{ width }} aria-describedby={undefined}
+        // Focus the dialog itself, not its first button: that button's tooltip would open and swallow the first Escape.
+        onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); }}>
         <header className="modal-head"><Dialog.Title>{title}</Dialog.Title>{dismissible && <Dialog.Close asChild><IconButton label="Close" size="sm"><X size={15} /></IconButton></Dialog.Close>}</header>
         {children}
       </Dialog.Content>

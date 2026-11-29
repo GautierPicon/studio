@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { CanvasWorkspace } from '../features/canvas/CanvasWorkspace';
 import { ExportDialog } from '../features/dialogs/ExportDialog';
+import { ShortcutsDialog } from '../features/dialogs/ShortcutsDialog';
 import { VariationsDialog } from '../features/dialogs/VariationsDialog';
 import { Inspector } from '../features/inspector/Inspector';
 import { LeftPanel } from '../features/library/LeftPanel';
@@ -44,6 +45,7 @@ export default function App() {
       </div>
       <ExportDialog />
       <VariationsDialog />
+      <ShortcutsDialog />
       <Toaster />
     </main>
   </TooltipProvider>;

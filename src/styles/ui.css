@@ -163,3 +163,11 @@ textarea.text-input { height: auto; padding: 8px; resize: vertical; line-height:
 .batch-sizes .chip { display: flex; flex-direction: column; align-items: flex-start; height: auto; padding: 5px 8px; text-align: left; }
 .batch-sizes .chip small { color: var(--text-faint, var(--text-dim)); font-size: var(--text-xs); }
 .field-hint { margin: -4px 0 2px; color: var(--text-faint); font-size: var(--text-xs); line-height: 1.4; }
+.shortcut-groups { columns: 2; column-gap: 28px; padding: 6px 18px 18px; max-height: 70vh; overflow-y: auto; }
+.shortcut-groups section { break-inside: avoid; margin-bottom: 18px; }
+.shortcut-groups dl { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.shortcut-groups dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: var(--text-sm); }
+.shortcut-groups dt { color: var(--text-dim); }
+.shortcut-groups dd { margin: 0; white-space: nowrap; }
+.motion-presets { display: flex; gap: 6px; }
+.motion-presets .chip { flex: 1; }

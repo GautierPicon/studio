@@ -43,7 +43,7 @@
 .card-remove { position: absolute; top: 4px; right: 4px; background: var(--bg-float); opacity: 0; }
 .card-wrap:hover .card-remove, .card-remove:focus-visible { opacity: 1; }
 
-.add-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.add-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
 .add-row button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0 6px; border: 1px solid var(--border); border-radius: var(--r-md); background: transparent; color: var(--text-dim); font-size: var(--text-xs); }
 .add-row button:hover { background: var(--bg-hover); color: var(--text); }
 .layer-list { display: flex; flex-direction: column; gap: 1px; margin: 0 -4px; }

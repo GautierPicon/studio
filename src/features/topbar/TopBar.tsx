@@ -1,5 +1,5 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
-import { ChevronDown, Download, FilePlus2, FolderOpen, Link2, Redo2, Save, Undo2 } from 'lucide-react';
+import { ChevronDown, Download, FilePlus2, FolderOpen, Keyboard, Link2, Redo2, Save, Undo2 } from 'lucide-react';
 import { useEditorStore } from '../../store/editorStore';
 import { Button, IconButton } from '../../ui/primitives';
 import { useDialogs } from '../dialogs/dialogStore';
@@ -23,6 +23,8 @@ export function TopBar({ onOpenFile }: { onOpenFile: () => void }) {
         <Menu.Item className="menu-item" onSelect={onOpenFile}><FolderOpen size={13} />Open file…<kbd>⌘O</kbd></Menu.Item>
         <Menu.Item className="menu-item" onSelect={() => void useSavedDesigns.getState().save()}><Save size={13} />Save<kbd>⌘S</kbd></Menu.Item>
         <Menu.Item className="menu-item" onSelect={() => void copyShareLink()}><Link2 size={13} />Copy share link</Menu.Item>
+        <Menu.Separator className="menu-sep" />
+        <Menu.Item className="menu-item" onSelect={() => useDialogs.getState().open('shortcuts')}><Keyboard size={13} />Keyboard shortcuts<kbd>?</kbd></Menu.Item>
       </Menu.Content></Menu.Portal>
     </Menu.Root>
     <input className="design-name" aria-label="Design name" value={name} onChange={(event) => setName(event.target.value)} spellCheck={false} />
