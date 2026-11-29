@@ -41,6 +41,14 @@ Paper (`src/core/shaders/paper.ts`) is a blank procedural stock: pigment drift, 
 
 Rendering limitations: fibres are limited to a 3×3 neighbour search, so fibres longer than about one cell are clipped; very large exports are slow on software GL (4K takes tens of seconds under SwiftShader); the strong tooth/relief settings drift towards a rough-cast look; Lunar still uses its own paper, which has not been migrated.
 
+## Motion
+
+Any generator except Paper can loop. Open **Motion** in the inspector (or press play on the canvas toolbar) to preview it; settings live on the design (`animation`, versioned) and are saved with it.
+
+- **What moves.** A slow whole-picture movement (Drift, Breathe, Sway or Still) plus a small drift of lights and shapes (`DRIFTING` in `src/core/animation/motion.ts`), and optionally fresh film grain every frame. Amount 100% is still quiet.
+- **Seamless loops.** Every motion term is `sin(2π·phase + offset) − sin(offset)`: exactly zero at phase 0, so frame 0 is the still design, and periodic, so the last frame flows into the first.
+- **Export.** GIF (shared 256-colour palette, ordered dither, LZW) and WebM/VP9 (WebCodecs plus a small Matroska muxer) render frame by frame through the same pipeline as a still, including layers and Print Finish. One `ExportSession` keeps the GPU contexts across frames. Sizes start capped (GIF 720 px, video 1280 px) because loops are heavy.
+
 ## Print Finish
 
 Print Finish (`src/core/print/printFinish.ts`, `src/core/shaders/print.ts`, `src/features/inspector/PrintFinishPanel.tsx`) makes a composition look physically printed on a Paper stock, folded, handled and scanned. It is a non-destructive, versioned (`printFinish.version = 1`) setting stored on the design; designs without it render exactly as before, and existing Multiply/Screen paper layers are not migrated.
