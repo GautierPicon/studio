@@ -15,6 +15,7 @@ async function artworkSignature(page: import('@playwright/test').Page): Promise<
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
+  await expect(page.locator('.studio')).toBeVisible({ timeout: 20_000 });
 });
 
 test('renders the Midnight artwork and switches generators', async ({ page }) => {
